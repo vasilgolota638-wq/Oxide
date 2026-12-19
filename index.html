@@ -2214,10 +2214,10 @@ const isAdmin=()=>{try{return localStorage.getItem(DEV_KEY)===ADMIN_HASH}catch(e
 const root=document.getElementById('gameRoot')||document.body;
 const css=document.createElement('style');
 css.textContent=`
-#admBtn{position:fixed;left:50%;top:10px;transform:translateX(-50%);z-index:40;width:40px;height:34px;background:#152219d9;border:1px solid #c4b86a;color:#f1df79;font-size:17px;border-radius:5px;opacity:.85;pointer-events:auto}
+#admBtn{position:fixed;left:calc(50% - 20px);top:10px;z-index:40;touch-action:none;user-select:none;-webkit-user-select:none;cursor:grab;width:40px;height:34px;background:#152219d9;border:1px solid #c4b86a;color:#f1df79;font-size:17px;border-radius:5px;opacity:.85;pointer-events:auto}
 #admShade{position:fixed;inset:0;z-index:45;background:#000a;display:flex;align-items:center;justify-content:center;padding:10px}
 #admShade.hidden{display:none!important}
-#admPanel{width:min(560px,96vw);max-height:92vh;overflow:auto;touch-action:pan-y;background:#1b2a20;border:1px solid #c4b86a;padding:14px;box-shadow:0 15px 50px #000a;font-size:12px}
+#admPanel{width:min(560px,96%);max-height:100%;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;touch-action:pan-y;background:#1b2a20;border:1px solid #c4b86a;padding:14px;box-shadow:0 15px 50px #000a;font-size:12px}
 #admPanel h4{margin:14px 0 6px;letter-spacing:2px;color:#f1df79;font-size:11px}
 #admPanel .row{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:5px 0}
 #admPanel button{background:#62794b;border:1px solid #b4c29f;color:#fff;padding:9px 11px;font-size:11px;font-weight:bold;border-radius:3px}
@@ -2227,6 +2227,10 @@ css.textContent=`
 #admPanel input[type=range]{padding:0;flex:1}
 #admPanel .head{display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #65745f;padding-bottom:9px;font-weight:900;letter-spacing:2px}
 #admPass{width:100%;margin:10px 0}
+#admPanel *{touch-action:pan-y!important}
+#admPanel input[type=range]{touch-action:none!important}
+#admPanel .head{position:sticky;top:-14px;margin:-14px -14px 8px;padding:12px 14px 9px;background:#1b2a20;z-index:2}
+#admPanel .head button{padding:10px 14px}
 `;
 document.head.appendChild(css);
 
@@ -2280,10 +2284,12 @@ function panelView(){
    <div class="row"><button id="admPos">📍 МОИ КООРДИНАТЫ</button><button id="admSpawn">🏠 НА СПАВН</button></div>
    <h4>УСТРОЙСТВО</h4>
    <div class="row"><button id="admLogout" class="danger">ВЫЙТИ ИЗ АДМИНКИ НА ЭТОМ УСТРОЙСТВЕ</button></div>
+   <div class="row"><button id="admX2" style="width:100%;padding:13px">✕ ЗАКРЫТЬ ПАНЕЛЬ</button></div>
   </div>`;
   shade.classList.remove('hidden');
   const $=s=>shade.querySelector(s);
   $('#admX').onclick=()=>shade.classList.add('hidden');
+  $('#admX2').onclick=()=>shade.classList.add('hidden');
   $('#admHeal').onclick=()=>{pHP=100;updHud();say('❤ Здоровье 100')};
   $('#admGod').onclick=()=>{god=!god;if(god){pHP=100;updHud()}panelView()};
   $('#admSpd').oninput=e=>{player.speed=+e.target.value;$('#admSpdV').textContent=player.speed};
@@ -2301,10 +2307,49 @@ function panelView(){
   };
   $('#admTp').onclick=()=>tp(parseFloat($('#admX0').value),parseFloat($('#admZ0').value));
   $('#admSpawn').onclick=()=>tp(spawnX,spawnZ);
-  $('#admLogout').onclick=()=>{try{localStorage.removeItem(DEV_KEY)}catch(e){}god=false;player.speed=7;btn.classList.add('hidden');shade.classList.add('hidden');say('Админка отключена на этом устройстве')};
+  $('#admLogout').onclick=()=>{try{localStorage.removeItem(DEV_KEY)}catch(e){}god=false;player.speed=7;try{localStorage.removeItem(POS_KEY)}catch(e){}btn.classList.add('hidden');shade.classList.add('hidden');say('Админка отключена на этом устройстве')};
 }
 
-btn.onclick=panelView;
+// Закрытие: тап по тёмному фону или Esc
+shade.addEventListener('click',e=>{if(e.target===shade)shade.classList.add('hidden')});
+document.addEventListener('keydown',e=>{if(e.key==='Escape')shade.classList.add('hidden')});
+
+// Иконку можно перетаскивать; положение запоминается на устройстве.
+const POS_KEY='oo_admin_btnpos',BW=40,BH=34;
+const rootW=()=>root.clientWidth||innerWidth,rootH=()=>root.clientHeight||innerHeight;
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+let pos=null;
+try{const p=JSON.parse(localStorage.getItem(POS_KEY));if(p&&Number.isFinite(p.fx)&&Number.isFinite(p.fy))pos=p}catch(e){}
+function placeBtn(){
+  if(!pos)return;
+  btn.style.left=clamp(pos.fx*rootW(),0,rootW()-BW)+'px';
+  btn.style.top=clamp(pos.fy*rootH(),0,rootH()-BH)+'px';
+}
+placeBtn();addEventListener('resize',placeBtn);
+let drag=null;
+btn.addEventListener('pointerdown',e=>{
+  e.preventDefault();e.stopPropagation();
+  const r=btn.getBoundingClientRect();
+  drag={sx:e.clientX,sy:e.clientY,bx:btn.offsetLeft,by:btn.offsetTop,moved:false};
+  try{btn.setPointerCapture(e.pointerId)}catch(_){}
+});
+btn.addEventListener('pointermove',e=>{
+  if(!drag)return;
+  let dx=e.clientX-drag.sx,dy=e.clientY-drag.sy;
+  if(!drag.moved&&Math.hypot(dx,dy)<8)return;
+  drag.moved=true;
+  // в портретной ориентации игра повёрнута на 90°, пересчитываем смещение
+  if(matchMedia('(orientation:portrait)').matches){const t=dx;dx=dy;dy=-t}
+  const x=clamp(drag.bx+dx,0,rootW()-BW),y=clamp(drag.by+dy,0,rootH()-BH);
+  btn.style.left=x+'px';btn.style.top=y+'px';
+  pos={fx:x/rootW(),fy:y/rootH()};
+});
+const endDrag=e=>{
+  if(!drag)return;const d=drag;drag=null;
+  if(d.moved){try{localStorage.setItem(POS_KEY,JSON.stringify(pos))}catch(_){}}
+  else if(e.type==='pointerup')panelView();
+};
+btn.addEventListener('pointerup',endDrag);btn.addEventListener('pointercancel',endDrag);
 
 // Скрытый вход: 7 быстрых нажатий на логотип в лобби (нужен только для первой активации).
 const logo=document.querySelector('.lbBrand');
