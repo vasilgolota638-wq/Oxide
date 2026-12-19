@@ -161,7 +161,7 @@ body.game-running #toast{display:none!important}
  <div class="lbFoot">Ранний прототип · мультиплеер: игроки видят друг друга</div>
 </div>
 <div id="hud" class="hidden">
- <div class="topbar"><div class="stat" id="mpStat">🌐 офлайн</div>
+ <div class="topbar"><div class="stat" id="mpStat">🌐 офлайн</div><div class="stat" id="saveStat">💾 …</div>
   <div class="stat">❤ ЗДОРОВЬЕ <b id="hp">100</b></div>
  </div>
  <button id="menuBtn">☰ МЕНЮ</button>
@@ -1903,13 +1903,22 @@ setInterval(()=>{
 // ================== АВТОСОХРАНЕНИЕ (на этом телефоне) ==================
 {
 const KEY='old_oxide_save_v1';
-function saveGame(){
-  if(!started)return;
-  try{localStorage.setItem(KEY,JSON.stringify({s:slots,hp:pHP,x:player.x,z:player.z,yaw:player.yaw,sel:selected}))}catch(e){}
+const chip=document.querySelector('#saveStat');
+const say=t=>{if(chip)chip.textContent=t};
+const hhmmss=()=>new Date().toTimeString().slice(0,8);
+function saveGame(force){
+  if(!started&&force!==true)return;
+  try{
+    localStorage.setItem(KEY,JSON.stringify({s:slots,hp:pHP,x:player.x,z:player.z,yaw:player.yaw,sel:selected}));
+    say('💾 сохр. '+hhmmss());
+  }catch(e){say('💾 ОШИБКА сохранения')}
 }
 function loadGame(){
-  let d=null;try{d=JSON.parse(localStorage.getItem(KEY)||'null')}catch(e){}
-  if(!d||!Array.isArray(d.s))return;
+  let raw=null;
+  try{raw=localStorage.getItem(KEY)}catch(e){say('💾 память браузера недоступна');return}
+  if(!raw){say('💾 нет сохранения');return}
+  let d=null;try{d=JSON.parse(raw)}catch(e){}
+  if(!d||!Array.isArray(d.s)){say('💾 сохранение повреждено');return}
   for(let i=0;i<slots.length;i++){
     const it=d.s[i];
     slots[i]=(it&&itemDefs[it.id]&&it.count>0)?{id:it.id,count:Math.min(9999,it.count|0)}:null;
@@ -1917,11 +1926,15 @@ function loadGame(){
   if(Number.isFinite(d.hp))pHP=Math.max(1,Math.min(100,d.hp));
   if(Number.isFinite(d.x)&&Number.isFinite(d.z)&&canStandAt(d.x,d.z)){player.x=d.x;player.z=d.z;if(Number.isFinite(d.yaw))player.yaw=d.yaw;updateCamera()}
   renderHotbar();selectSlot(Number.isInteger(d.sel)&&d.sel>=0&&d.sel<5?d.sel:0,true);
+  const n=slots.filter(Boolean).length;
+  say('💾 загружено ('+n+' предм.)');toast('💾 Прогресс загружен',2200);
 }
-try{loadGame()}catch(e){console.warn('load failed',e)}
-setInterval(saveGame,4000);
+try{loadGame()}catch(e){say('💾 ошибка загрузки');console.warn(e)}
+setInterval(saveGame,3000);
 document.addEventListener('visibilitychange',()=>{if(document.hidden)saveGame()});
 window.addEventListener('pagehide',saveGame);
+window.addEventListener('blur',saveGame);
+const mb=document.querySelector('#menuBtn');if(mb)mb.addEventListener('click',()=>saveGame(true),true);
 }
 </script>
 </div>
