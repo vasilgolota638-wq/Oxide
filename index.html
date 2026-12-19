@@ -164,7 +164,7 @@ input,textarea{-webkit-user-select:text;user-select:text}
  <div class="lbFoot">Ранний прототип · мультиплеер: игроки видят друг друга</div>
 </div>
 <div id="hud" class="hidden">
- <div class="topbar"><div class="stat" id="mpStat">🌐 офлайн</div><div class="stat" id="saveStat">💾 …</div>
+ <div class="topbar"><div class="stat" id="mpStat">🌐 офлайн</div><div class="stat" id="saveStat">💾 …</div><div class="stat" id="giftStat">🎁 --:--</div>
   <div class="stat">❤ ЗДОРОВЬЕ <b id="hp">100</b></div>
  </div>
  <button id="menuBtn">☰ МЕНЮ</button>
@@ -825,9 +825,16 @@ colliders.push({x0:XM.x-3.3,x1:XM.x+3.3,z0:XM.z-3.3,z1:XM.z+3.3});
 shadowDirty=true;
 
 // ---------- Подарки ----------
-const GIFT_INTERVAL=30*60*1000,GIFT_PER_WAVE=6,GIFT_MAX=24;   // каждые 30 минут реального времени
-let nextGiftAt=Date.now()+GIFT_INTERVAL;
+// Волны подарков привязаны к реальному времени (часы сервера): новая волна ровно в :00 и :30.
+// Положение и вид каждого подарка определяются номером волны, поэтому у всех игроков они одинаковые.
+const GIFT_INTERVAL=30*60*1000,GIFT_PER_WAVE=6,GIFT_WAVES=4;
+let giftClockOffset=0,giftT=0,giftLastWave=null;
+const giftNow=()=>Date.now()+giftClockOffset;
 const gifts=[];
+const openedGifts=new Set(),GKEY='old_oxide_gifts_v1';
+try{const a=JSON.parse(localStorage.getItem(GKEY)||'[]');if(Array.isArray(a))for(const id of a)if(typeof id==='string')openedGifts.add(id)}catch(e){}
+function saveOpened(){try{localStorage.setItem(GKEY,JSON.stringify([...openedGifts].slice(-200)))}catch(e){}}
+function giftRng(seed){let s=(Math.imul(seed|0,2654435761)>>>0)||1;return()=>{s=(s+0x6D2B79F5)>>>0;let t=s;t=Math.imul(t^(t>>>15),t|1);t^=t+Math.imul(t^(t>>>7),t|61);return((t^(t>>>14))>>>0)/4294967296}}
 const giftPal=[[0xd32f2f,0xffd54f],[0x1976d2,0xf5f5f5],[0x2e7d32,0xff5252],[0x8e24aa,0xffe082],[0xf57c00,0x1565c0],[0x00897b,0xf8bbd0]];
 function makeGiftGeo(bc,rc){
  const P=[],add=(w,h,d,x,y,z,col,ry=0)=>{const g=new THREE.BoxGeometry(w,h,d);paint(g,()=>C(col));xf(g,x,y,z,0,ry,0);P.push(g)};
@@ -841,24 +848,30 @@ const giftGeos=giftPal.map(([b,r])=>makeGiftGeo(b,r));
 const giftMat=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.55,metalness:.05});
 const beamGeo=new THREE.CylinderGeometry(.28,.28,34,10,1,true);
 const beamMat=new THREE.MeshBasicMaterial({color:0xfff0a0,transparent:true,opacity:.2,blending:THREE.AdditiveBlending,depthWrite:false,side:THREE.DoubleSide,fog:false});
-function addGift(x,z){
- const m=new THREE.Mesh(giftGeos[(xr()*giftGeos.length)|0],giftMat),y=CITY_Y+.15;
- m.scale.setScalar(1.35);m.position.set(x,y,z);m.rotation.y=xr()*6.28;m.castShadow=true;scene.add(m);
+function addGift(id,x,z,gi,rot,ph){
+ const m=new THREE.Mesh(giftGeos[gi],giftMat),y=CITY_Y+.15;
+ m.scale.setScalar(1.35);m.position.set(x,y,z);m.rotation.y=rot;m.castShadow=true;scene.add(m);
  const b=new THREE.Mesh(beamGeo,beamMat);b.position.set(x,y+17,z);b.frustumCulled=false;scene.add(b);
- gifts.push({m,b,x,z,y,ph:xr()*6.28});shadowDirty=true;
+ gifts.push({id,m,b,x,z,y,ph});shadowDirty=true;
 }
 function removeGift(g){scene.remove(g.m);scene.remove(g.b);const i=gifts.indexOf(g);if(i>=0)gifts.splice(i,1);shadowDirty=true}
-function spawnGiftWave(n=GIFT_PER_WAVE){
- const off=xr()*6.28;
- for(let i=0;i<n;i++){
-  if(gifts.length>=GIFT_MAX)removeGift(gifts[0]);
-  let x=0,z=0;
-  for(let t=0;t<14;t++){const a=off+i/n*6.2832+(xr()-.5)*.5,r=5.3+xr()*.9;x=XM.x+Math.cos(a)*r;z=XM.z+Math.sin(a)*r;if(gifts.every(g=>(g.x-x)**2+(g.z-z)**2>4.84))break}
-  addGift(x,z);
- }
+function spawnGift(id){
+ const p=id.split(':'),w=+p[0],i=+p[1],n=GIFT_PER_WAVE;
+ const off=giftRng(w*31337+5)()*6.2832,r=giftRng(w*977+i*131+7);
+ const a=off+i/n*6.2832+(r()-.5)*.5,rad=5.3+(w%GIFT_WAVES)*.2+r()*.2;
+ addGift(id,XM.x+Math.cos(a)*rad,XM.z+Math.sin(a)*rad,(r()*giftGeos.length)|0,r()*6.28,r()*6.28);
 }
-spawnGiftWave();      // первая партия подарков — сразу
-window.spawnGiftWave=spawnGiftWave;   // для теста из консоли: spawnGiftWave()
+function giftSync(){
+ const t=giftNow(),w=Math.floor(t/GIFT_INTERVAL);
+ if(giftLastWave!==null&&w>giftLastWave&&started)toast('🎄 У ёлки появились новые подарки!',3500);
+ giftLastWave=w;
+ const want=new Set();
+ for(let k=0;k<GIFT_WAVES;k++)for(let i=0;i<GIFT_PER_WAVE;i++){const id=(w-k)+':'+i;if(!openedGifts.has(id))want.add(id)}
+ for(const g of gifts.slice())if(!want.has(g.id))removeGift(g);
+ for(const id of want)if(!gifts.some(g=>g.id===id))spawnGift(id);
+ const left=Math.max(0,(w+1)*GIFT_INTERVAL-t),m=Math.floor(left/60000),s=Math.floor(left%60000/1000);
+ const el=document.querySelector('#giftStat');if(el)el.textContent='🎁 '+String(m).padStart(2,'0')+':'+String(s).padStart(2,'0');
+}
 
 // ================== ОПТИМИЗАЦИЯ: пространственная сетка для столкновений и поиска ресурсов ==================
 const GRID=8,gridObj=new Map(),gridCol=new Map();
@@ -1108,13 +1121,19 @@ function nearGift(){
  return best;
 }
 function openGift(g){
- const now=performance.now();if(now-lastLoot<500)return;
+ const now=performance.now();if(now-lastLoot<500||g.pending)return;
  const rw=rollGift();
  if(!fitsInventory(rw)){toast('Рюкзак полон — освободи место',2200);return}
- lastLoot=now;const parts=[];
- for(const id in rw){addItem(id,rw[id],true);parts.push(itemDefs[id].icon+' '+itemDefs[id].name+' ×'+rw[id])}
- selectSlot(selected,true);burst(g.x,g.y+.8,g.z,70,5,CONFETTI,1.4,6);sfx('loot');removeGift(g);
- toast('🎁 Подарок открыт: '+parts.join(', '),4200);
+ lastLoot=now;g.pending=true;
+ const grant=()=>{
+  openedGifts.add(g.id);saveOpened();const parts=[];
+  for(const id in rw){addItem(id,rw[id],true);parts.push(itemDefs[id].icon+' '+itemDefs[id].name+' ×'+rw[id])}
+  selectSlot(selected,true);burst(g.x,g.y+.8,g.z,70,5,CONFETTI,1.4,6);sfx('loot');removeGift(g);
+  toast('🎁 Подарок открыт: '+parts.join(', '),4200);
+ };
+ const taken=()=>{openedGifts.add(g.id);saveOpened();removeGift(g);toast('🎁 Этот подарок уже открыл другой игрок',2600)};
+ if(window.MP&&window.MP.claimGift)window.MP.claimGift(g.id,r=>{g.pending=false;if(r==='taken')taken();else grant()});   // 'offline' — открываем локально
+ else{g.pending=false;grant()}
 }
 
 // ---------- использование предмета (кнопка СОБРАТЬ / E) ----------
@@ -1166,10 +1185,7 @@ function frameTick(dt){
  for(const g of gifts){g.m.position.y=g.y+.06+Math.sin(now*.002+g.ph)*.07;g.m.rotation.y+=dt*.5}
  if(flashT>0){flashT-=dt;if(flashT<=0)flashM.visible=false}
  if(useHeld&&started){const it=slots[selected],d=it&&itemDefs[it.id];if(d&&(d.type==='tool'||d.auto))useItem()}
- if(Date.now()>=nextGiftAt){
-  nextGiftAt+=GIFT_INTERVAL;if(nextGiftAt<=Date.now())nextGiftAt=Date.now()+GIFT_INTERVAL;
-  spawnGiftWave();if(started)toast('🎄 У ёлки появились новые подарки!',3500);
- }
+ giftT-=dt;if(giftT<=0){giftT=1;giftSync()}
  hudT-=dt;if(hudT<=0){hudT=.2;updHud()}
 }
 
@@ -2061,7 +2077,11 @@ function lootBagI(b){
   toast('🎒 Сумка '+b.n+': '+b.items.map(([id,c])=>itemDefs[id].icon+c).join(' '),3500);
   syncBags();updHud();
 }
-window.MP={playerAt:playerAtI,meleeTarget:meleeTargetP,damage:damagePlayer,groundY:id=>others[id]?others[id].g.position.y:0,dropBag,nearBag:nearBagI,lootBag:lootBagI};
+window.MP={playerAt:playerAtI,meleeTarget:meleeTargetP,damage:damagePlayer,groundY:id=>others[id]?others[id].g.position.y:0,dropBag,nearBag:nearBagI,lootBag:lootBagI,
+  claimGift:(id,cb)=>{
+    if(!socket||!socket.connected){cb('offline');return}
+    socket.timeout(2500).emit('gift',{id},(err,res)=>{if(err)cb('offline');else cb(res&&res.ok?'ok':'taken')});
+  }};
 
 // плавное движение чужих игроков
 let last=performance.now();
@@ -2106,6 +2126,12 @@ async function connect(){
     socket.on('connect_error',()=>setStat('🌐 нет сервера'));
     socket.on('state',onState);
     socket.on('hit',d=>{if(d)takeHit(d.from,d)});
+    socket.on('gifts',d=>{
+      if(!d)return;
+      if(Number.isFinite(d.now))giftClockOffset=d.now-Date.now();
+      if(Array.isArray(d.opened))for(const id of d.opened)if(typeof id==='string')openedGifts.add(id);
+      saveOpened();giftSync();
+    });
   }catch(e){setStat('🌐 нет сервера')}
 }
 connect();

@@ -27,6 +27,22 @@
 
   const io = new Server(server, { cors: { origin: '*' } });
 
+  // ---------- общие подарки у ёлки ----------
+  // Волны подарков идут по часам сервера (каждые 30 минут), сервер помнит только какие уже открыты.
+  const GIFT_INTERVAL = 30 * 60 * 1000;
+  const GIFT_FILE = path.join(ROOT, 'gifts-state.json');
+  const giftsOpened = new Map();                 // id подарка -> номер волны
+  try {
+    const saved = JSON.parse(fs.readFileSync(GIFT_FILE, 'utf8'));
+    if (Array.isArray(saved)) for (const e of saved) if (Array.isArray(e) && typeof e[0] === 'string') giftsOpened.set(e[0], +e[1] || 0);
+  } catch (e) { /* файла ещё нет — это нормально */ }
+  function saveGifts() { fs.writeFile(GIFT_FILE, JSON.stringify([...giftsOpened]), () => {}); }
+  function giftPayload() {
+    const cur = Math.floor(Date.now() / GIFT_INTERVAL);
+    for (const [id, w] of giftsOpened) if (w < cur - 5) giftsOpened.delete(id);
+    return { opened: [...giftsOpened.keys()], now: Date.now() };
+  }
+
   // ---------- игроки ----------
   const players = {};
   const num = (v, d = 0) => (Number.isFinite(+v) ? +v : d);
@@ -67,6 +83,20 @@
   io.on('connection', socket => {
     players[socket.id] = { active: false, name: 'Игрок', x: 0, z: 0, yaw: 0, hp: 100, held: null, bags: [], looted: [], hits: [] };
     let hitTimes = [];
+    socket.emit('gifts', giftPayload());           // время сервера + уже открытые подарки
+
+    // открыть подарок: получает тот, кто успел первым
+    socket.on('gift', (d, ack) => {
+      const reply = typeof ack === 'function' ? ack : () => {};
+      if (!d || typeof d.id !== 'string' || !/^\d{1,9}:[0-5]$/.test(d.id)) return reply({ ok: false });
+      const w = +d.id.split(':')[0], cur = Math.floor(Date.now() / GIFT_INTERVAL);
+      if (w > cur + 1 || w < cur - 4) return reply({ ok: false });
+      if (giftsOpened.has(d.id)) return reply({ ok: false });
+      giftsOpened.set(d.id, w);
+      saveGifts();
+      reply({ ok: true });
+      io.emit('gifts', giftPayload());
+    });
 
     // позиция, здоровье, предмет в руках, сумки
     socket.on('me', d => {
@@ -106,6 +136,9 @@
   setInterval(() => {
     if (io.engine && io.engine.clientsCount) io.volatile.emit('state', players);
   }, 50);
+
+  // раз в 30 секунд пересылаем всем время сервера и список открытых подарков
+  setInterval(() => { if (io.engine && io.engine.clientsCount) io.emit('gifts', giftPayload()); }, 30000);
 
   server.listen(PORT, () => console.log('OLD OXIDE server on port ' + PORT));
 })();
