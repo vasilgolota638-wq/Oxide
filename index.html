@@ -143,6 +143,7 @@ input,textarea{-webkit-user-select:text;user-select:text}
   <button class="lbBtn" id="charBtn">👤 ПЕРСОНАЖ</button>
   <button class="lbBtn" id="layoutBtn">🎮 РАСКЛАДКА КНОПОК</button>
   <button class="lbBtn" id="controlsBtn">❔ УПРАВЛЕНИЕ</button>
+  <button class="lbBtn" id="gfxBtn">⚙ ГРАФИКА</button>
  </div>
  <div class="lbRight">
   <div class="lbCard">
@@ -198,20 +199,43 @@ import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.m
 const GAME_W=()=>Math.max(window.innerWidth,window.innerHeight);
 const GAME_H=()=>Math.min(window.innerWidth,window.innerHeight);
 const mount=document.querySelector('#scene');
+// ================== НАСТРОЙКИ ГРАФИКИ: загрузка (применяется при создании рендерера) ==================
+const GFX_PRESETS={
+ potato:{pr:.6, shadow:0,view:.4, decor:0,  water:0,fps:30,aa:false,mat:0,sr:.6,aniso:1, fx:0, uiblur:0},
+ low:   {pr:.85,shadow:0,view:.55,decor:.25,water:0,fps:60,aa:false,mat:0,sr:.6,aniso:1, fx:.4,uiblur:0},
+ medium:{pr:1.25,shadow:1,view:.8,decor:.6, water:0,fps:60,aa:true, mat:0,sr:.6,aniso:2, fx:.4,uiblur:0},
+ high:  {pr:1.75,shadow:2,view:1,  decor:.85,water:1,fps:60,aa:true, mat:1,sr:1, aniso:8, fx:1, uiblur:1},
+ ultra: {pr:2,   shadow:3,view:1.25,decor:1, water:1,fps:0, aa:true, mat:1,sr:1.4,aniso:16,fx:1, uiblur:1}
+};
+const GFX_PKEYS=['pr','shadow','view','decor','water','fps','aa','mat','sr','aniso','fx','uiblur'];
+const GFX=(()=>{
+ const weak=matchMedia('(pointer:coarse)').matches&&((navigator.deviceMemory&&navigator.deviceMemory<=4)||(navigator.hardwareConcurrency&&navigator.hardwareConcurrency<=4));
+ const def=weak?'medium':'high';
+ let g=Object.assign({preset:def,adapt:true,autoq:true,showFps:false},GFX_PRESETS[def]);
+ try{const sv=JSON.parse(localStorage.getItem('oo_gfx_v1')||'null');if(sv&&typeof sv==='object'){if(GFX_PRESETS[sv.preset])Object.assign(g,GFX_PRESETS[sv.preset]);Object.assign(g,sv)}}catch(e){}
+ const n=(v,a,b,d)=>Number.isFinite(+v)?Math.max(a,Math.min(b,+v)):d;
+ g.pr=n(g.pr,.5,2,1.5);g.view=n(g.view,.4,1.25,1);g.decor=n(g.decor,0,1,.8);g.shadow=Math.round(n(g.shadow,0,3,2));
+ g.water=g.water?1:0;g.fps=[0,30,45,60].includes(+g.fps)?+g.fps:60;
+ g.mat=g.mat?1:0;g.sr=[.6,1,1.4].includes(+g.sr)?+g.sr:1;g.aniso=[1,2,4,8,16].includes(+g.aniso)?+g.aniso:8;g.fx=n(g.fx,0,1,1);g.uiblur=g.uiblur?1:0;g.autoq=g.autoq!==false;g.aa=!!g.aa;g.adapt=g.adapt!==false;g.showFps=!!g.showFps;
+ if(typeof g.preset!=='string')g.preset='custom';
+ return g;
+})();
+const gfxSave=()=>{try{localStorage.setItem('oo_gfx_v1',JSON.stringify(GFX))}catch(e){}};
+
 const scene=new THREE.Scene();scene.background=new THREE.Color(0xc2d0da);scene.fog=new THREE.Fog(0xc2d0da,130,650);
 const camera=new THREE.PerspectiveCamera(75,GAME_W()/GAME_H(),.1,900);
 camera.position.set(0,2,8);
-const renderer=new THREE.WebGLRenderer({antialias:true, powerPreference:'high-performance'});
-renderer.setPixelRatio(Math.min(devicePixelRatio,1.75));renderer.setSize(GAME_W(),GAME_H());mount.appendChild(renderer.domElement);
+const renderer=new THREE.WebGLRenderer({antialias:GFX.aa, powerPreference:'high-performance'});
+renderer.setPixelRatio(Math.min(devicePixelRatio,GFX.pr));renderer.setSize(GAME_W(),GAME_H());mount.appendChild(renderer.domElement);
 // ---- реалистичный свет, небо, тени ----
 renderer.outputColorSpace=THREE.SRGBColorSpace;
 renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.15;
-renderer.shadowMap.enabled=true;renderer.shadowMap.autoUpdate=false;let shadowDirty=true,lastSX=1e9,lastSZ=1e9;renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+renderer.shadowMap.enabled=GFX.shadow>0;renderer.shadowMap.autoUpdate=false;let shadowDirty=true,lastSX=1e9,lastSZ=1e9;renderer.shadowMap.type=[THREE.PCFShadowMap,THREE.BasicShadowMap,THREE.PCFShadowMap,THREE.PCFSoftShadowMap][GFX.shadow];
 function cv(w,h){const c=document.createElement('canvas');c.width=w;c.height=h;return[c,c.getContext('2d')]}
 function tex(c,rx=1,ry=1,srgb=true){const t=new THREE.CanvasTexture(c);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.repeat.set(rx,ry);if(srgb)t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy());return t}
 const hemi=new THREE.HemisphereLight(0xbfd8ff,0x5b5040,1.7);scene.add(hemi);
 const sun=new THREE.DirectionalLight(0xfff0d8,3.6),SUN_OFF=new THREE.Vector3(-56,88,40);
-sun.castShadow=true;const SH=Math.min(innerWidth,innerHeight)>700?2048:1536;sun.shadow.mapSize.set(SH,SH);
+sun.castShadow=GFX.shadow>0;const SH=[512,512,1024,2048][GFX.shadow];sun.shadow.mapSize.set(SH,SH);
 Object.assign(sun.shadow.camera,{left:-46,right:46,top:46,bottom:-46,near:10,far:260});
 sun.shadow.bias=-.0004;sun.shadow.normalBias=.05;scene.add(sun,sun.target);
 const sky=new THREE.Mesh(new THREE.SphereGeometry(800,32,16),new THREE.ShaderMaterial({side:THREE.BackSide,depthWrite:false,fog:false,
@@ -235,7 +259,7 @@ void main(){
 #include <tonemapping_fragment>
 #include <colorspace_fragment>
 }`}));
-sky.renderOrder=-10;sky.frustumCulled=false;scene.add(sky);
+sky.renderOrder=10;sky.frustumCulled=false; // рисуется ПОСЛЕ непрозрачных: шейдер неба не считается под землёй/зданиями (early-Z)scene.add(sky);
 function makeWaterMat(){
  const[c,g]=cv(256,256),im=g.createImageData(256,256),H=(u,v)=>Math.sin(u*25.13)*Math.sin(v*18.85)*.5+Math.sin((u+v)*44)*.3+Math.sin((u*2-v)*31.4)*.2;
  for(let y=0;y<256;y++)for(let x=0;x<256;x++){const u=x/256,v=y/256,e=1/256,dx=H(u+e,v)-H(u-e,v),dy=H(u,v+e)-H(u,v-e),k=3.2,nx=-dx*k,ny=-dy*k,l=Math.hypot(nx,ny,1),i=(y*256+x)*4;
@@ -502,7 +526,7 @@ for(let i=0,NT=Math.round(460*ISLAND_K*ISLAND_K*.75);i<NT;i++){
 }
 
 // ---- сборка инстансов + отсечение по расстоянию и направлению взгляда ----
-const _instAll=[];let _ipx=1e9,_ipz=1e9,_iyaw=1e9,_imenu=null,_idirty=true;
+const _instAll=[],_farM=[];let _ipx=1e9,_ipz=1e9,_iyaw=1e9,_imenu=null,_idirty=true;
 (function buildInstanced(){
  const q=new THREE.Quaternion(),e=new THREE.Euler(),p=new V3(),sc=new V3();
  for(const map of [_treeInst,_rockInst])for(const en of map.values()){
@@ -510,6 +534,9 @@ const _instAll=[];let _ipx=1e9,_ipz=1e9,_iyaw=1e9,_imenu=null,_idirty=true;
   im.castShadow=true;im.receiveShadow=true;im.frustumCulled=false;im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   for(const r of en.list){e.set(0,r.ry,0);q.setFromEuler(e);p.set(r.x,r.y,r.z);sc.set(r.sx,r.sy,r.sz);r.m=new THREE.Matrix4().compose(p,q,sc)}
   im.count=0;scene.add(im);_instAll.push({im,list:en.list});
+  // в теневом проходе рисуем только деревья/камни рядом с игроком (остальные тени всё равно не видны)
+  im.onBeforeShadow=function(){this._fc=this.count;const n=this.userData.near;if(n!==undefined&&n<this.count)this.count=n};
+  im.onAfterShadow=function(){if(this._fc!==undefined)this.count=this._fc};
  }
 })();
 function updInst(){
@@ -518,15 +545,18 @@ function updInst(){
  if(!_idirty&&menu===_imenu&&dy<.05&&Math.hypot(fo.x-_ipx,fo.z-_ipz)<5)return;
  _idirty=false;_imenu=menu;_ipx=fo.x;_ipz=fo.z;_iyaw=yaw;
  const R=menu?230:Math.min(scene.fog.far+30,720),R2=R*R,N2=75*75,fx=-Math.sin(yaw),fz=-Math.cos(yaw),CS=.30;
+ const SHR=46*GFX.sr*1.42+30,SH2=SHR*SHR;
  for(const {im,list} of _instAll){
-  let k=0;
+  let k=0;_farM.length=0;
   for(const r of list){
    if(!r.o.alive)continue;
    const dx=r.x-fo.x,dz=r.z-fo.z,d2=dx*dx+dz*dz;
    if(d2>R2)continue;
    if(!menu&&d2>N2&&(dx*fx+dz*fz)<CS*Math.sqrt(d2))continue;
-   im.setMatrixAt(k++,r.m);
+   if(d2<=SH2)im.setMatrixAt(k++,r.m);else _farM.push(r.m);
   }
+  im.userData.near=k;
+  for(let i=0;i<_farM.length;i++)im.setMatrixAt(k++,_farM[i]);
   im.count=k;im.instanceMatrix.needsUpdate=true;
  }
 }
@@ -547,6 +577,7 @@ function scatter(mesh,n,rmax,ok,place,color){
  scatter(bm,240,108*ISLAND_K,(x,z,r)=>r>20&&(Math.abs(x-cityCenter.x)>58||Math.abs(z-cityCenter.z)>58),s=>s.setScalar(nrr(.8,1.5)),()=>C(0xffffff).lerp(C(0xd8e0a0),nr()*.6));
  const pm=new THREE.InstancedMesh(pebbleVars[0],rockMat,600);pm.frustumCulled=false;
  scatter(pm,600,120*ISLAND_K,()=>true,s=>s.setScalar(nrr(.25,.7)),()=>C(0xffffff).multiplyScalar(nrr(.7,1.2)));
+ window.__ooDecor={bm,pm,bn:bm.count,pn:pm.count};
 }
 
 // ================== ГОРОД В СТИЛЕ OXIDE ==================
@@ -1212,18 +1243,22 @@ function updHud(){
 }
 
 // ---------- адаптивное разрешение: держит FPS на слабых телефонах ----------
-let _fr=0,_ft=performance.now(),curPR=renderer.getPixelRatio();const MAXPR=curPR,MINPR=.8;
+let _fr=0,_ft=performance.now(),curPR=renderer.getPixelRatio();let MAXPR=curPR,MINPR=Math.min(.8,curPR),ADAPT=GFX.adapt;
+let _lowN=0;
 function adaptRes(now){
  _fr++;const el=now-_ft;if(el<2500)return;
  const fps=_fr*1000/el;_fr=0;_ft=now;if(!started||el>6000)return;
- let np=curPR;if(fps<38)np=Math.max(MINPR,curPR-.15);else if(fps>56&&curPR<MAXPR)np=Math.min(MAXPR,curPR+.1);
+ let np=curPR;const T=GFX.fps||60;
+ if(ADAPT){if(fps<T*.63)np=Math.max(MINPR,curPR-.15);else if(fps>T*.93&&curPR<MAXPR)np=Math.min(MAXPR,curPR+.1)}
  if(np!==curPR){curPR=np;renderer.setPixelRatio(np);renderer.setSize(GAME_W(),GAME_H())}
+ // если даже на минимальном разрешении FPS низкий — по шагам отключаем самое тяжёлое
+ if(GFX.autoq&&fps<T*.55&&(!ADAPT||curPR<=MINPR+.001)){if(++_lowN>=3){_lowN=0;autoDegrade()}}else if(fps>=T*.55)_lowN=0;
 }
 
 // ---------- общий тик кадра ----------
 function frameTick(dt){
  const now=performance.now();
- adaptRes(now);updInst();xmasUpdate(now,dt);updProj(dt);updParticles(dt);updWorld(dt,now);
+ adaptRes(now);updInst();gfxFrame(now);xmasUpdate(now,dt);updProj(dt);updParticles(dt);updWorld(dt,now);
  for(const g of gifts){g.m.position.y=g.y+.06+Math.sin(now*.002+g.ph)*.07;g.m.rotation.y+=dt*.5}
  if(flashT>0){flashT-=dt;if(flashT<=0)flashM.visible=false}
  if(useHeld&&started){const it=slots[selected],d=it&&itemDefs[it.id];if(d&&(d.type==='tool'||d.auto))useItem()}
@@ -1658,7 +1693,7 @@ function updDayNight(dt){
  const top=lerpA(SKYK.night[0],lerpA(SKYK.dusk[0],SKYK.day[0],t1),t2),hor=lerpA(SKYK.night[1],lerpA(SKYK.dusk[1],SKYK.day[1],t1),t2);
  skyU.topC.value.setRGB(top[0],top[1],top[2]);skyU.horC.value.setRGB(hor[0],hor[1],hor[2]);
  skyU.sunDir.value.copy(_sunDir);skyU.moonDir.value.copy(_moonDir);skyU.night.value=nightF;skyU.time.value+=dt;
- scene.fog.color.setRGB(hor[0],hor[1],hor[2]);scene.fog.far=(360+160*dayF)*1.25;
+ scene.fog.color.setRGB(hor[0],hor[1],hor[2]);scene.fog.far=(360+160*dayF)*1.25*GFX.view;
  // основной источник света: солнце днём, луна ночью
  const sunUp=e>=0,dir=sunUp?_sunDir:_moonDir;
  if(sunUp){const w=smooth01(e/.4);sun.color.setRGB(1,.45+.43*w,.2+.49*w);sun.intensity=3.6*smooth01(e/.35)}
@@ -1870,7 +1905,10 @@ function menuCam(dt){
  camera.rotation.order='YXZ';camera.rotation.set(Math.atan2(dy,Math.hypot(dx,dz)),Math.atan2(-dx,-dz),0);
 }
 
-function animate(){requestAnimationFrame(animate);const dt=Math.min(clock.getDelta(),.04);
+let _lastFrameT=0;
+function animate(){requestAnimationFrame(animate);
+ if(GFX.fps>0&&started){const _n=performance.now();if(_n-_lastFrameT<1000/GFX.fps-2)return;_lastFrameT=_n}
+ const dt=Math.min(clock.getDelta(),.04);
  sky.position.copy(camera.position);
  {const fo=(started||layoutMode)?player:cityCenter,px=Math.round(fo.x/6)*6,pz=Math.round(fo.z/6)*6;if(px!==lastSX||pz!==lastSZ||shadowDirty){lastSX=px;lastSZ=pz;shadowDirty=false;sun.target.position.set(px,0,pz);sun.position.set(px+SUN_OFF.x,SUN_OFF.y,pz+SUN_OFF.z);renderer.shadowMap.needsUpdate=true}}
  waterMat.normalMap.offset.x+=dt*.004;waterMat.normalMap.offset.y+=dt*.0025;
@@ -1882,6 +1920,155 @@ function animate(){requestAnimationFrame(animate);const dt=Math.min(clock.getDel
  const nx=player.x+dx,nz=player.z+dz;const okP=(x,z)=>window.__ooNoclip?(x*x+z*z<=(ISLAND_RADIUS-2)*(ISLAND_RADIUS-2)):canStandAt(x,z);if(okP(nx,player.z))player.x=nx;if(okP(player.x,nz))player.z=nz;
  updateCamera();}
  menuCam(dt);frameTick(dt);if(started||(menuTick++%2===0))renderer.render(scene,camera)}
+// ================== НАСТРОЙКИ ГРАФИКИ: применение и меню ==================
+const _aaAtLoad=GFX.aa;let _shApplied=GFX.shadow;
+const waterLow=new THREE.MeshLambertMaterial({color:0x1d6a84,transparent:true,opacity:.9});
+const fpsEl=document.createElement('div');
+fpsEl.style.cssText='position:fixed;right:16px;top:58px;z-index:35;background:#101a15d9;border:1px solid #8aa07a;color:#cfe8b8;font:11px/1.4 monospace;padding:4px 7px;pointer-events:none;display:none;white-space:pre';
+(document.getElementById('gameRoot')||document.body).appendChild(fpsEl);
+{const st=document.createElement('style');st.textContent=`
+.grow{margin:13px 0}.glab{font-size:12px;font-weight:800;letter-spacing:1px;margin-bottom:6px;color:#e8eadc;display:flex;justify-content:space-between}
+.gseg{display:flex;gap:4px;flex-wrap:wrap}
+.gseg button{flex:1 1 auto;min-width:62px;background:#26382a;border:1px solid #65775f;color:#d6dfca;padding:10px 8px;font-size:11px;font-weight:700}
+.gseg button.on{background:#5f7d45;border-color:#c4d6a6;color:#fff}
+.grow input[type=range]{width:100%;margin:4px 0}
+.panel,.panel *{touch-action:pan-y!important}
+#gReload{display:none;width:100%;margin-top:10px;padding:12px;background:#7a5a2a;border:1px solid #d6b36a;color:#fff;font-weight:800}`;
+document.head.appendChild(st)}
+let _gf=0,_gt=performance.now();
+let _mcc=-1,_mct=0;
+function gfxFrame(now){
+ if(GFX.mat===0&&(scene.children.length!==_mcc||now-_mct>5000)){_mcc=scene.children.length;_mct=now;gfxMaterials()}
+ if(!GFX.showFps)return;_gf++;
+ if(now-_gt>=500){fpsEl.textContent=Math.round(_gf*1000/(now-_gt))+' FPS\nx'+renderer.getPixelRatio().toFixed(2)+' · DC '+renderer.info.render.calls;_gf=0;_gt=now}
+}
+function gfxShadows(){
+ if(_shApplied===GFX.shadow)return;_shApplied=GFX.shadow;
+ const lv=GFX.shadow,sz=[512,512,1024,2048][lv];
+ renderer.shadowMap.enabled=lv>0;
+ renderer.shadowMap.type=[THREE.PCFShadowMap,THREE.BasicShadowMap,THREE.PCFShadowMap,THREE.PCFSoftShadowMap][lv];
+ sun.castShadow=lv>0;
+ if(sun.shadow.map){sun.shadow.map.dispose();sun.shadow.map=null}
+ sun.shadow.mapSize.set(sz,sz);
+ scene.traverse(o=>{const m=o.material;if(m)(Array.isArray(m)?m:[m]).forEach(x=>{x.needsUpdate=true})});
+ shadowDirty=true;renderer.shadowMap.needsUpdate=true;
+}
+// ---- простые материалы: MeshStandardMaterial -> MeshLambertMaterial (без PBR-расчёта, заметно легче для GPU) ----
+const _lamCache=new WeakMap();
+function _toLambert(m){
+ if(!m||!m.isMeshStandardMaterial||m.isMeshPhysicalMaterial||m===waterMat||m.metalness>.2)return m;
+ let l=_lamCache.get(m);
+ if(!l){l=new THREE.MeshLambertMaterial({color:m.color.clone(),map:m.map,vertexColors:m.vertexColors,side:m.side,transparent:m.transparent,opacity:m.opacity,alphaTest:m.alphaTest,depthWrite:m.depthWrite,emissive:m.emissive.clone(),emissiveIntensity:m.emissiveIntensity,emissiveMap:m.emissiveMap,flatShading:m.flatShading,fog:m.fog});l.name=m.name;_lamCache.set(m,l)}
+ return l;
+}
+function gfxMaterials(){
+ const simple=GFX.mat===0;
+ scene.traverse(o=>{
+  if(!o.isMesh||o===water||Array.isArray(o.material))return;
+  const m=o.material;
+  if(simple){if(m&&!o.userData._om&&m.isMeshStandardMaterial){const l=_toLambert(m);if(l!==m){o.userData._om=m;o.material=l}}}
+  else if(o.userData._om){o.material=o.userData._om;o.userData._om=null}
+ });
+}
+function gfxShadowRange(){
+ const c=sun.shadow.camera,s=46*GFX.sr;
+ if(c.right!==s){c.left=-s;c.right=s;c.top=s;c.bottom=-s;c.updateProjectionMatrix();shadowDirty=true}
+}
+let _anAp=Math.min(8,renderer.capabilities.getMaxAnisotropy());
+function gfxAniso(){
+ const a=Math.min(GFX.aniso,renderer.capabilities.getMaxAnisotropy());if(a===_anAp)return;_anAp=a;
+ const seen=new Set(),f=m=>{if(!m)return;for(const k of['map','normalMap','emissiveMap']){const t=m[k];if(t&&!seen.has(t)){seen.add(t);t.anisotropy=a;t.needsUpdate=true}}};
+ scene.traverse(o=>{if(o.material)(Array.isArray(o.material)?o.material:[o.material]).forEach(f);if(o.userData._om)f(o.userData._om)});f(waterMat);
+}
+const uiBlurEl=document.createElement('style');document.head.appendChild(uiBlurEl);
+// меньше частиц при низком качестве эффектов
+{const _b=burst;burst=function(x,y,z,n,...r){n=Math.round(n*GFX.fx);if(n>0)_b(x,y,z,n,...r)}}
+// автоматическое снижение качества, когда FPS не вытягивает даже на минимальном разрешении
+function autoDegrade(){
+ const steps=[
+  ['тени',()=>{if(GFX.shadow>0){GFX.shadow=0;return 1}}],
+  ['материалы',()=>{if(GFX.mat){GFX.mat=0;return 1}}],
+  ['вода',()=>{if(GFX.water){GFX.water=0;return 1}}],
+  ['трава и камни',()=>{if(GFX.decor>.15){GFX.decor=Math.max(.1,GFX.decor*.5);return 1}}],
+  ['эффекты',()=>{if(GFX.fx>0){GFX.fx=0;return 1}}],
+  ['дальность прорисовки',()=>{if(GFX.view>.5){GFX.view=Math.max(.5,GFX.view-.15);return 1}}]
+ ];
+ for(const [n,f] of steps)if(f()){GFX.preset='custom';gfxApply();toast('⚙ Низкий FPS — графика снижена: '+n,3200);return}
+}
+function gfxApply(init){
+ const pr=Math.min(devicePixelRatio,GFX.pr);
+ MAXPR=pr;MINPR=Math.min(.8,pr);ADAPT=GFX.adapt;
+ if(Math.abs(curPR-pr)>.001){curPR=pr;renderer.setPixelRatio(pr);renderer.setSize(GAME_W(),GAME_H())}
+ scene.fog.near=130*Math.min(1,GFX.view);
+ water.material=GFX.water?waterMat:waterLow;
+ const d=window.__ooDecor;if(d){d.bm.count=Math.floor(d.bn*GFX.decor);d.pm.count=Math.floor(d.pn*GFX.decor)}
+ fpsEl.style.display=GFX.showFps?'block':'none';
+ uiBlurEl.textContent=GFX.uiblur?'':'*{-webkit-backdrop-filter:none!important;backdrop-filter:none!important}';
+ gfxMaterials();gfxShadowRange();gfxAniso();
+ _idirty=true;
+ if(!init)gfxShadows();
+}
+const GFX_SEGS=[
+ ['ТЕНИ','shadow',[[0,'Выкл'],[1,'Низкие'],[2,'Средние'],[3,'Высокие']],'Тени сильно влияют на FPS: «Выкл» даёт самый большой прирост.'],
+ ['МАТЕРИАЛЫ','mat',[[0,'Простые'],[1,'Реалистичные']],'Простые материалы заметно легче для GPU, а выглядят почти так же.'],
+ ['ДАЛЬНОСТЬ ТЕНЕЙ','sr',[[.6,'Близко'],[1,'Средне'],[1.4,'Далеко']],'Меньше область теней — они чётче, а кадр быстрее.'],
+ ['ВОДА','water',[[0,'Простая'],[1,'Красивая']],'Простая вода заметно легче для слабых телефонов.'],
+ ['ФИЛЬТРАЦИЯ ТЕКСТУР','aniso',[[1,'Выкл'],[2,'2×'],[4,'4×'],[8,'8×'],[16,'16×']],'Чёткость земли и стен под острым углом.'],
+ ['ЭФФЕКТЫ (ЧАСТИЦЫ)','fx',[[0,'Выкл'],[.4,'Меньше'],[1,'Полные']],'Искры, конфетти и выстрелы.'],
+ ['РАЗМЫТИЕ ИНТЕРФЕЙСА','uiblur',[[1,'Вкл'],[0,'Выкл']],'Размытие за панелями HUD — тяжёлый эффект на телефонах.'],
+ ['ЛИМИТ FPS','fps',[[30,'30'],[45,'45'],[60,'60'],[0,'Без лимита']],'30 FPS меньше греет телефон и экономит батарею.'],
+ ['АВТОПОДСТРОЙКА РАЗРЕШЕНИЯ','adapt',[[true,'Вкл'],[false,'Выкл']],'Сама снижает разрешение, когда FPS падает.'],
+ ['АВТОСНИЖЕНИЕ КАЧЕСТВА','autoq',[[true,'Вкл'],[false,'Выкл']],'Если FPS низкий даже на минимальном разрешении — игра по шагам отключит тени, воду и мелочи (настройки не сохраняются).'],
+ ['СГЛАЖИВАНИЕ (MSAA)','aa',[[true,'Вкл'],[false,'Выкл']],'Применится после перезапуска игры.'],
+ ['ПОКАЗЫВАТЬ FPS','showFps',[[true,'Вкл'],[false,'Выкл']],'Счётчик FPS, разрешения и вызовов отрисовки.']
+];
+const GFX_RANGES=[
+ ['РАЗРЕШЕНИЕ РЕНДЕРА','pr',.5,2,.05,v=>v.toFixed(2)+'×','Чёткость картинки: выше — чётче, но тяжелее.'],
+ ['ДАЛЬНОСТЬ ПРОРИСОВКИ','view',.4,1.25,.05,v=>Math.round(v*100)+'%','Меньше — больше FPS на большой карте.'],
+ ['ТРАВА И МЕЛКИЕ КАМНИ','decor',0,1,.05,v=>Math.round(v*100)+'%','']
+];
+function gfxPanel(){
+ const row=(t,ctrl,note)=>`<div class="grow">${t}${ctrl}${note?`<div class="muted">${note}</div>`:''}</div>`;
+ const seg=(k,opts)=>`<div class="gseg" data-k="${k}">`+opts.map(([v,l])=>`<button data-v="${v}">${l}</button>`).join('')+'</div>';
+ let h=row('<div class="glab">ПРЕСЕТ</div>',seg('preset',[['potato','Минимум'],['low','Низкий'],['medium','Средний'],['high','Высокий'],['ultra','Ультра']]),'Пресет выставляет все параметры сразу — потом можно подкрутить вручную.');
+ for(const [t,k,a,b,st,f,note] of GFX_RANGES)h+=row(`<div class="glab"><span>${t}</span><b id="gv_${k}"></b></div>`,`<input type="range" data-k="${k}" min="${a}" max="${b}" step="${st}">`,note);
+ for(const [t,k,opts,note] of GFX_SEGS)h+=row(`<div class="glab">${t}</div>`,seg(k,opts),note);
+ h+='<button id="gReload">ПЕРЕЗАПУСТИТЬ ИГРУ ДЛЯ ПРИМЕНЕНИЯ</button>';
+ makePanel('⚙ ГРАФИКА',h);
+ const root=document.querySelector('#panelContent');
+ const sync=()=>{
+  root.querySelectorAll('.gseg').forEach(sg=>{const k=sg.dataset.k;sg.querySelectorAll('button').forEach(b=>b.classList.toggle('on',String(GFX[k])===b.dataset.v))});
+  for(const r of root.querySelectorAll('input[type=range]')){const k=r.dataset.k,R=GFX_RANGES.find(x=>x[1]===k);r.value=GFX[k];root.querySelector('#gv_'+k).textContent=R[5](GFX[k])}
+  root.querySelector('#gReload').style.display=GFX.aa!==_aaAtLoad?'block':'none';
+ };
+ root.querySelectorAll('.gseg button').forEach(b=>b.onclick=()=>{
+  const k=b.parentNode.dataset.k,raw=b.dataset.v;
+  if(k==='preset'){Object.assign(GFX,GFX_PRESETS[raw]);GFX.preset=raw}
+  else{GFX[k]=typeof GFX[k]==='boolean'?raw==='true':Number(raw);if(GFX_PKEYS.includes(k))GFX.preset='custom'}
+  gfxSave();gfxApply();sync();
+ });
+ root.querySelectorAll('input[type=range]').forEach(r=>{
+  const k=r.dataset.k,R=GFX_RANGES.find(x=>x[1]===k);
+  r.oninput=()=>{root.querySelector('#gv_'+k).textContent=R[5](+r.value)};
+  r.onchange=()=>{GFX[k]=+r.value;GFX.preset='custom';gfxSave();gfxApply();sync()};
+ });
+ root.querySelector('#gReload').onclick=()=>location.reload();
+ sync();
+}
+document.querySelector('#gfxBtn').onclick=gfxPanel;
+
+// Дальние животные: не рисуются за пределами видимости, а за 110 м их ИИ считается втрое реже.
+{
+ const _sa=stepAnimal;
+ stepAnimal=function(a,dt){
+  const fo=(started||layoutMode)?player:cityCenter,dx=a.x-fo.x,dz=a.z-fo.z,d2=dx*dx+dz*dz,vr=scene.fog.far;
+  a.g.visible=d2<vr*vr;
+  if(d2>12100){a._ac=(a._ac||0)+dt;if((a._n=(a._n||0)+1)%3)return;dt=a._ac;a._ac=0}
+  _sa(a,dt);
+ };
+}
+gfxApply(true);
+
 renderHotbar();selectSlot(0);prepareLayoutElements();forceHotbarVisible();animate();
 window.addEventListener('orientationchange',()=>{updateOrientationNotice();if(started)requestLandscape()});
 document.addEventListener('fullscreenchange',()=>{if(started)updateOrientationNotice()});
