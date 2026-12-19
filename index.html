@@ -2182,6 +2182,140 @@ window.addEventListener('pagehide',saveGame);
 window.addEventListener('blur',saveGame);
 const mb=document.querySelector('#menuBtn');if(mb)mb.addEventListener('click',()=>saveGame(true),true);
 }
+
+// ================== АДМИН-ПАНЕЛЬ (только на этом устройстве) ==================
+// В файле хранится только хэш пароля. Устройство «становится админским» после ввода пароля:
+// в localStorage запоминается хэш. Без этого флага кнопка панели не показывается.
+{
+const ADMIN_HASH='46c52c824c2f053ad271ca34b5cacaff3a37ca147c0f94a6220fd04abb8cc9f5';
+const DEV_KEY='oo_admin_dev';
+function sha256(s){
+  const K=[0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2];
+  const b=new TextEncoder().encode(s),l=b.length,n=((l+9+63)>>6)<<6,m=new Uint8Array(n);
+  m.set(b);m[l]=0x80;const dv=new DataView(m.buffer);dv.setUint32(n-8,Math.floor(l*8/4294967296));dv.setUint32(n-4,(l*8)>>>0);
+  let h=[0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19];
+  const w=new Uint32Array(64),r=(x,k)=>(x>>>k)|(x<<(32-k));
+  for(let o=0;o<n;o+=64){
+    for(let i=0;i<16;i++)w[i]=dv.getUint32(o+i*4);
+    for(let i=16;i<64;i++){const a=r(w[i-15],7)^r(w[i-15],18)^(w[i-15]>>>3),c=r(w[i-2],17)^r(w[i-2],19)^(w[i-2]>>>10);w[i]=(w[i-16]+a+w[i-7]+c)>>>0}
+    let [a,c,d,e,f,g,hh,j]=h;
+    for(let i=0;i<64;i++){
+      const S1=r(f,6)^r(f,11)^r(f,25),ch=(f&g)^(~f&hh),t1=(j+S1+ch+K[i]+w[i])>>>0;
+      const S0=r(a,2)^r(a,13)^r(a,22),mj=(a&c)^(a&d)^(c&d),t2=(S0+mj)>>>0;
+      j=hh;hh=g;g=f;f=(e+t1)>>>0;e=d;d=c;c=a;a=(t1+t2)>>>0;
+    }
+    h=[a,c,d,e,f,g,hh,j].map((v,i)=>(h[i]+v)>>>0);
+  }
+  return h.map(v=>v.toString(16).padStart(8,'0')).join('');
+}
+const hashOf=code=>sha256('oo-admin|'+code);
+const isAdmin=()=>{try{return localStorage.getItem(DEV_KEY)===ADMIN_HASH}catch(e){return false}};
+
+const root=document.getElementById('gameRoot')||document.body;
+const css=document.createElement('style');
+css.textContent=`
+#admBtn{position:fixed;left:50%;top:10px;transform:translateX(-50%);z-index:40;width:40px;height:34px;background:#152219d9;border:1px solid #c4b86a;color:#f1df79;font-size:17px;border-radius:5px;opacity:.85;pointer-events:auto}
+#admShade{position:fixed;inset:0;z-index:45;background:#000a;display:flex;align-items:center;justify-content:center;padding:10px}
+#admShade.hidden{display:none!important}
+#admPanel{width:min(560px,96vw);max-height:92vh;overflow:auto;touch-action:pan-y;background:#1b2a20;border:1px solid #c4b86a;padding:14px;box-shadow:0 15px 50px #000a;font-size:12px}
+#admPanel h4{margin:14px 0 6px;letter-spacing:2px;color:#f1df79;font-size:11px}
+#admPanel .row{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:5px 0}
+#admPanel button{background:#62794b;border:1px solid #b4c29f;color:#fff;padding:9px 11px;font-size:11px;font-weight:bold;border-radius:3px}
+#admPanel button.off{background:#3a4a3a}
+#admPanel button.danger{background:#7a3b34;border-color:#c99}
+#admPanel input,#admPanel select{background:#101a15;border:1px solid #71816b;color:#fff;padding:8px;font-size:12px;border-radius:3px;min-width:0}
+#admPanel input[type=range]{padding:0;flex:1}
+#admPanel .head{display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #65745f;padding-bottom:9px;font-weight:900;letter-spacing:2px}
+#admPass{width:100%;margin:10px 0}
+`;
+document.head.appendChild(css);
+
+const btn=document.createElement('button');btn.id='admBtn';btn.textContent='🛠';btn.classList.toggle('hidden',!isAdmin());
+const shade=document.createElement('div');shade.id='admShade';shade.className='hidden';
+root.appendChild(btn);root.appendChild(shade);
+for(const ev of ['pointerdown','pointerup','touchstart','touchend','mousedown','click','wheel'])shade.addEventListener(ev,e=>e.stopPropagation());
+const say=t=>{try{toast(t,1600)}catch(e){}};
+
+// ---- состояние админ-функций ----
+let god=false;
+const _hurt=hurtPlayer;
+hurtPlayer=function(d){if(god)return;return _hurt(d)};
+setInterval(()=>{if(god&&started&&pHP<100){pHP=100;updHud()}},100);
+
+function itemOptions(){return Object.keys(itemDefs).map(id=>`<option value="${id}">${itemDefs[id].icon} ${itemDefs[id].name}</option>`).join('')}
+function give(id,n){if(!itemDefs[id]||!(n>0))return;addItem(id,n);renderHotbar();say('➕ '+itemDefs[id].name+' ×'+n)}
+
+function loginView(){
+  shade.innerHTML=`<div id="admPanel"><div class="head"><span>🔐 ДОСТУП</span><button id="admX">ЗАКРЫТЬ</button></div>
+   <p class="muted">Введи пароль администратора. После этого это устройство запомнится.</p>
+   <input id="admPass" type="password" autocomplete="off" placeholder="пароль">
+   <div class="row"><button id="admOk">ВОЙТИ</button></div></div>`;
+  shade.classList.remove('hidden');
+  shade.querySelector('#admX').onclick=()=>shade.classList.add('hidden');
+  let lock=false;
+  shade.querySelector('#admOk').onclick=()=>{
+    if(lock)return;
+    const v=shade.querySelector('#admPass').value.trim();
+    if(hashOf(v)===ADMIN_HASH){
+      try{localStorage.setItem(DEV_KEY,ADMIN_HASH)}catch(e){say('Память браузера недоступна');return}
+      btn.classList.remove('hidden');panelView();say('✅ Это устройство теперь админское');
+    }else{lock=true;say('❌ Неверный пароль');setTimeout(()=>lock=false,1500)}
+  };
+}
+
+function panelView(){
+  if(!isAdmin()){loginView();return}
+  shade.innerHTML=`<div id="admPanel">
+   <div class="head"><span>🛠 АДМИН-ПАНЕЛЬ</span><button id="admX">ЗАКРЫТЬ</button></div>
+   <h4>ЗДОРОВЬЕ</h4>
+   <div class="row"><button id="admHeal">❤ ВЫЛЕЧИТЬ</button><button id="admGod" class="${god?'':'off'}">БЕССМЕРТИЕ: ${god?'ВКЛ':'ВЫКЛ'}</button></div>
+   <h4>СКОРОСТЬ ИГРОКА</h4>
+   <div class="row"><input id="admSpd" type="range" min="3" max="30" step="1" value="${player.speed}"><b id="admSpdV">${player.speed}</b><button id="admSpdR">СБРОС</button></div>
+   <h4>ВЫДАТЬ ПРЕДМЕТ</h4>
+   <div class="row"><select id="admItem">${itemOptions()}</select><input id="admQty" type="number" min="1" value="100" style="width:80px"><button id="admGive">ВЫДАТЬ</button></div>
+   <div class="row"><button id="admRes">🪵 РЕСУРСЫ ×500</button><button id="admGuns">🔫 ОРУЖИЕ + БОЕПРИПАСЫ</button><button id="admTools">⛏ ИНСТРУМЕНТЫ</button></div>
+   <div class="row"><button id="admClear" class="danger">🗑 ОЧИСТИТЬ РЮКЗАК</button></div>
+   <h4>ТЕЛЕПОРТ</h4>
+   <div class="row"><input id="admX0" type="number" placeholder="X" style="width:90px"><input id="admZ0" type="number" placeholder="Z" style="width:90px"><button id="admTp">ТЕЛЕПОРТ</button></div>
+   <div class="row"><button id="admPos">📍 МОИ КООРДИНАТЫ</button><button id="admSpawn">🏠 НА СПАВН</button></div>
+   <h4>УСТРОЙСТВО</h4>
+   <div class="row"><button id="admLogout" class="danger">ВЫЙТИ ИЗ АДМИНКИ НА ЭТОМ УСТРОЙСТВЕ</button></div>
+  </div>`;
+  shade.classList.remove('hidden');
+  const $=s=>shade.querySelector(s);
+  $('#admX').onclick=()=>shade.classList.add('hidden');
+  $('#admHeal').onclick=()=>{pHP=100;updHud();say('❤ Здоровье 100')};
+  $('#admGod').onclick=()=>{god=!god;if(god){pHP=100;updHud()}panelView()};
+  $('#admSpd').oninput=e=>{player.speed=+e.target.value;$('#admSpdV').textContent=player.speed};
+  $('#admSpdR').onclick=()=>{player.speed=7;panelView()};
+  $('#admGive').onclick=()=>give($('#admItem').value,Math.max(1,Math.min(9999,+$('#admQty').value|0)));
+  $('#admRes').onclick=()=>{for(const id of ['wood','stone','metal','cloth','powder'])give(id,500)};
+  $('#admGuns').onclick=()=>{for(const id of ['bow','pistol','shotgun','rifle'])if(itemDefs[id])give(id,1);give('arrow',200);give('bullet',300);give('shell',100)};
+  $('#admTools').onclick=()=>{for(const id of ['iaxe','ipick','spear','machete','hammer'])if(itemDefs[id])give(id,1)};
+  $('#admClear').onclick=()=>{for(let i=0;i<slots.length;i++)slots[i]=null;renderHotbar();selectSlot(0,true);say('🗑 Рюкзак очищен')};
+  $('#admPos').onclick=()=>{$('#admX0').value=Math.round(player.x);$('#admZ0').value=Math.round(player.z)};
+  const tp=(x,z)=>{
+    if(!Number.isFinite(x)||!Number.isFinite(z)){say('Введи X и Z');return}
+    if(!canStandAt(x,z)){say('Точка занята или вне острова');return}
+    player.x=x;player.z=z;updateCamera();say('📍 Телепорт: '+Math.round(x)+', '+Math.round(z));
+  };
+  $('#admTp').onclick=()=>tp(parseFloat($('#admX0').value),parseFloat($('#admZ0').value));
+  $('#admSpawn').onclick=()=>tp(spawnX,spawnZ);
+  $('#admLogout').onclick=()=>{try{localStorage.removeItem(DEV_KEY)}catch(e){}god=false;player.speed=7;btn.classList.add('hidden');shade.classList.add('hidden');say('Админка отключена на этом устройстве')};
+}
+
+btn.onclick=panelView;
+
+// Скрытый вход: 7 быстрых нажатий на логотип в лобби (нужен только для первой активации).
+const logo=document.querySelector('.lbBrand');
+if(logo){
+  let taps=0,t0=0;
+  logo.addEventListener('click',()=>{
+    const n=performance.now();if(n-t0>3000)taps=0;t0=n;taps++;
+    if(taps>=7){taps=0;isAdmin()?panelView():loginView()}
+  });
+}
+}
 </script>
 </div>
 </body>
