@@ -198,11 +198,11 @@ import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.m
 const GAME_W=()=>Math.max(window.innerWidth,window.innerHeight);
 const GAME_H=()=>Math.min(window.innerWidth,window.innerHeight);
 const mount=document.querySelector('#scene');
-const scene=new THREE.Scene();scene.background=new THREE.Color(0xc2d0da);scene.fog=new THREE.Fog(0xc2d0da,80,520);
+const scene=new THREE.Scene();scene.background=new THREE.Color(0xc2d0da);scene.fog=new THREE.Fog(0xc2d0da,130,650);
 const camera=new THREE.PerspectiveCamera(75,GAME_W()/GAME_H(),.1,900);
 camera.position.set(0,2,8);
-const renderer=new THREE.WebGLRenderer({antialias:Math.min(innerWidth,innerHeight)>700, powerPreference:'high-performance'});
-renderer.setPixelRatio(Math.min(devicePixelRatio,1.25));renderer.setSize(GAME_W(),GAME_H());mount.appendChild(renderer.domElement);
+const renderer=new THREE.WebGLRenderer({antialias:true, powerPreference:'high-performance'});
+renderer.setPixelRatio(Math.min(devicePixelRatio,1.75));renderer.setSize(GAME_W(),GAME_H());mount.appendChild(renderer.domElement);
 // ---- реалистичный свет, небо, тени ----
 renderer.outputColorSpace=THREE.SRGBColorSpace;
 renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.15;
@@ -211,7 +211,7 @@ function cv(w,h){const c=document.createElement('canvas');c.width=w;c.height=h;r
 function tex(c,rx=1,ry=1,srgb=true){const t=new THREE.CanvasTexture(c);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.repeat.set(rx,ry);if(srgb)t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy());return t}
 const hemi=new THREE.HemisphereLight(0xbfd8ff,0x5b5040,1.7);scene.add(hemi);
 const sun=new THREE.DirectionalLight(0xfff0d8,3.6),SUN_OFF=new THREE.Vector3(-56,88,40);
-sun.castShadow=true;const SH=Math.min(innerWidth,innerHeight)>700?2048:1024;sun.shadow.mapSize.set(SH,SH);
+sun.castShadow=true;const SH=Math.min(innerWidth,innerHeight)>700?2048:1536;sun.shadow.mapSize.set(SH,SH);
 Object.assign(sun.shadow.camera,{left:-46,right:46,top:46,bottom:-46,near:10,far:260});
 sun.shadow.bias=-.0004;sun.shadow.normalBias=.05;scene.add(sun,sun.target);
 const sky=new THREE.Mesh(new THREE.SphereGeometry(800,32,16),new THREE.ShaderMaterial({side:THREE.BackSide,depthWrite:false,fog:false,
@@ -309,7 +309,8 @@ const heldRock=new THREE.Group();
 const handRock=new THREE.Mesh(new THREE.DodecahedronGeometry(.17,1),mat(0x858b85));handRock.position.set(.42,-.43,-.72);heldRock.add(handRock);heldRock.visible=false;camera.add(heldRock);
 const grass=mat(0x647c4c),sand=mat(0xb6a77b),waterMat=makeWaterMat();
 // Большой остров: рельеф плавно переходит в широкий песчаный берег.
-const ISLAND_RADIUS=150, BEACH_START=116;
+const ISLAND_K=1.5;                       // во сколько раз остров больше исходного
+const ISLAND_RADIUS=150*ISLAND_K, BEACH_START=116*ISLAND_K;
 // Город стоит на ровной площадке: рельеф под ним выравнивается, переход к острову плавный.
 const cityCenter={x:-14,z:-6},CITY_Y=0.9,CITY_HALF=56;
 const smooth01=t=>{t=Math.max(0,Math.min(1,t));return t*t*(3-2*t)};
@@ -323,21 +324,25 @@ function terrainHeight(x,z){
  const hill1=3.1*Math.exp(-((x-34)**2+(z+25)**2)/1500);
  const hill2=2.4*Math.exp(-((x+42)**2+(z-36)**2)/1100);
  const hollow=-1.0*Math.exp(-((x-5)**2+(z-48)**2)/650);
- const core=waves+hill1+hill2+hollow;
- const t=Math.max(0,Math.min(1,(r-108)/42));
+ const hill3=3.4*Math.exp(-((x-120)**2+(z-95)**2)/2600);
+ const hill4=3.0*Math.exp(-((x+115)**2+(z+110)**2)/2200);
+ const hill5=2.6*Math.exp(-((x+150)**2+(z-70)**2)/1800);
+ const hollow2=-1.0*Math.exp(-((x-60)**2+(z+135)**2)/1100);
+ const core=waves+hill1+hill2+hill3+hill4+hill5+hollow+hollow2;
+ const t=Math.max(0,Math.min(1,(r-108*ISLAND_K)/(42*ISLAND_K)));
  const raw=core*(1-t)+(-1.05)*t,k=cityInfluence(x,z);
  return raw*(1-k)+CITY_Y*k;
 }
 const dryGrass=new THREE.Color(0x8a8f4c),dirtCol=new THREE.Color(0x6b5a3f);
 const cityGround=new THREE.Color(0x6a6c63);
 const islandGeo=new THREE.BufferGeometry(),verts=[],colors=[],indices=[],uvs=[];
-const rings=48,segments=140;
+const rings=Math.round(48*ISLAND_K),segments=Math.round(140*ISLAND_K);
 for(let j=0;j<=rings;j++){
  const r=ISLAND_RADIUS*j/rings;
  for(let i=0;i<=segments;i++){
   const a=i/segments*Math.PI*2,x=Math.cos(a)*r,z=Math.sin(a)*r,y=terrainHeight(x,z);
   verts.push(x,y,z);uvs.push(x/5,z/5);
-  const beach=Math.max(0,Math.min(1,(r-(BEACH_START-5))/17));
+  const beach=Math.max(0,Math.min(1,(r-(BEACH_START-5*ISLAND_K))/(17*ISLAND_K)));
   const g=new THREE.Color(0x647c4c),b=new THREE.Color(0xc1ae7c);g.lerp(b,beach);{const vn=Math.sin(x*.21)*Math.cos(z*.17)+Math.sin(x*.07+z*.09)*1.2+Math.sin(x*.55)*Math.cos(z*.6)*.4;g.lerp(dryGrass,Math.max(0,Math.min(1,vn*.35+.15)));if(vn>1.35)g.lerp(dirtCol,Math.min(.7,(vn-1.35)*1.2));const f=.88+.12*Math.sin(x*1.3)*Math.cos(z*1.1);g.multiplyScalar(f)}g.lerp(cityGround,Math.min(1,cityInfluence(x,z)*1.4)*.9);
   colors.push(g.r,g.g,g.b);
   if(j<rings&&i<segments){const n=j*(segments+1)+i;indices.push(n,n+1,n+segments+1,n+1,n+segments+2,n+segments+1)}
@@ -460,33 +465,70 @@ const rockVars=[1,2.7,4.1,5.6,7.3,9].map(rockVariant);
 const pebbleVars=[rockGeo(11,.7,.4,1),rockGeo(13,.6,.4,1)];
 
 // ---- интерактивные деревья и камни ----
+// Деревья и камни рисуются инстансингом: ~20 вызовов отрисовки вместо тысяч отдельных мешей.
+// Для остального кода o.mesh остался «прокси» с позицией (коллизии, рубка).
+const _treeInst=new Map(),_rockInst=new Map();
+function _reg(map,geo,mat,rec){let e=map.get(geo);if(!e){e={geo,mat,list:[]};map.set(geo,e)}e.list.push(rec)}
 function addTree(x,z,s=1,kind='oak'){
  const v=kind==='pine'?npick(pines):kind==='palm'?npick(palms):npick(oaks);
- const g=new THREE.Group(),a=new THREE.Mesh(v.trunk,barkMat),b=new THREE.Mesh(v.crown,kind==='pine'?pineMat:kind==='palm'?frondMat:leafMat);
- a.castShadow=b.castShadow=true;a.receiveShadow=true;g.add(a);g.add(b);
- g.scale.setScalar(s);g.rotation.y=nr()*6.28;g.position.set(x,terrainHeight(x,z)-.06,z);scene.add(g);
- objects.push({mesh:g,type:'tree',hp:20,alive:true,radius:(kind==='palm'?.45:.7)*s,s});
+ const ry=nr()*6.28,y=terrainHeight(x,z)-.06;
+ const o={mesh:{position:new V3(x,y,z)},type:'tree',hp:20,alive:true,radius:(kind==='palm'?.45:.7)*s,s};
+ _reg(_treeInst,v.trunk,barkMat,{o,x,y,z,ry,sx:s,sy:s,sz:s});
+ _reg(_treeInst,v.crown,kind==='pine'?pineMat:kind==='palm'?frondMat:leafMat,{o,x,y,z,ry,sx:s,sy:s,sz:s});
+ objects.push(o);
 }
 function addRock(x,z,s=1){
- const m=new THREE.Mesh(npick(rockVars),rockMat);m.castShadow=m.receiveShadow=true;
- m.scale.set(s*nrr(.9,1.2),s*nrr(.8,1.1),s*nrr(.9,1.2));m.rotation.y=nr()*6.28;m.position.set(x,terrainHeight(x,z)-.05,z);scene.add(m);
- objects.push({mesh:m,type:'rock',hp:20,alive:true,radius:1.25*s});
+ const gv=npick(rockVars);
+ const sx=s*nrr(.9,1.2),sy=s*nrr(.8,1.1),sz=s*nrr(.9,1.2),ry=nr()*6.28,y=terrainHeight(x,z)-.05;
+ const o={mesh:{position:new V3(x,y,z)},type:'rock',hp:20,alive:true,radius:1.25*s};
+ _reg(_rockInst,gv,rockMat,{o,x,y,z,ry,sx,sy,sz});
+ objects.push(o);
 }
 const stumpGeo=trunkGeo(.28,.42,.45,8,1,0,.4);
 function addStump(p,s){const m=new THREE.Mesh(stumpGeo,barkMat);m.scale.setScalar(s);m.position.copy(p);m.castShadow=m.receiveShadow=true;scene.add(m)}
 
 const placed=[];const freeSpot=(x,z,d)=>{for(const p of placed)if((p[0]-x)**2+(p[1]-z)**2<d*d)return false;return true};
-for(let i=0;i<460;i++){
- const a=rnd()*Math.PI*2,r=14+Math.sqrt(rnd())*118,x=Math.cos(a)*r,z=Math.sin(a)*r,h=terrainHeight(x,z);
+for(let i=0,NT=Math.round(460*ISLAND_K*ISLAND_K*.75);i<NT;i++){
+ const a=rnd()*Math.PI*2,r=14+Math.sqrt(rnd())*118*ISLAND_K,x=Math.cos(a)*r,z=Math.sin(a)*r,h=terrainHeight(x,z);
  if(r<18||h<=-.95)continue;
  if(Math.abs(x-cityCenter.x)<64&&Math.abs(z-cityCenter.z)<64)continue;     // в городе деревьев нет
  if(!freeSpot(x,z,3.2))continue;
  const dn=.5+.5*Math.sin(x*.045+1.3)*Math.cos(z*.05-.4)+.25*Math.sin((x-z)*.09),q=rnd();
- if(r>104&&h>-.9){if(q<.6){addTree(x,z,.85+rnd()*.5,'palm')}else if(q<.8)addRock(x,z,.6+rnd()*.7);else continue}
+ if(r>104*ISLAND_K&&h>-.9){if(q<.6){addTree(x,z,.85+rnd()*.5,'palm')}else if(q<.8)addRock(x,z,.6+rnd()*.7);else continue}
  else if(q<.2)addRock(x,z,.7+rnd()*.9);
  else if(dn>.58&&rnd()<.8)addTree(x,z,.85+rnd()*.6,'pine');
  else addTree(x,z,.8+rnd()*.6,'oak');
  placed.push([x,z]);
+}
+
+// ---- сборка инстансов + отсечение по расстоянию и направлению взгляда ----
+const _instAll=[];let _ipx=1e9,_ipz=1e9,_iyaw=1e9,_imenu=null,_idirty=true;
+(function buildInstanced(){
+ const q=new THREE.Quaternion(),e=new THREE.Euler(),p=new V3(),sc=new V3();
+ for(const map of [_treeInst,_rockInst])for(const en of map.values()){
+  const im=new THREE.InstancedMesh(en.geo,en.mat,en.list.length);
+  im.castShadow=true;im.receiveShadow=true;im.frustumCulled=false;im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  for(const r of en.list){e.set(0,r.ry,0);q.setFromEuler(e);p.set(r.x,r.y,r.z);sc.set(r.sx,r.sy,r.sz);r.m=new THREE.Matrix4().compose(p,q,sc)}
+  im.count=0;scene.add(im);_instAll.push({im,list:en.list});
+ }
+})();
+function updInst(){
+ const menu=!(started||layoutMode),fo=menu?cityCenter:player,yaw=menu?0:player.yaw;
+ const dy=Math.abs(Math.sin((yaw-_iyaw)/2))*2;
+ if(!_idirty&&menu===_imenu&&dy<.05&&Math.hypot(fo.x-_ipx,fo.z-_ipz)<5)return;
+ _idirty=false;_imenu=menu;_ipx=fo.x;_ipz=fo.z;_iyaw=yaw;
+ const R=menu?230:Math.min(scene.fog.far+30,720),R2=R*R,N2=75*75,fx=-Math.sin(yaw),fz=-Math.cos(yaw),CS=.30;
+ for(const {im,list} of _instAll){
+  let k=0;
+  for(const r of list){
+   if(!r.o.alive)continue;
+   const dx=r.x-fo.x,dz=r.z-fo.z,d2=dx*dx+dz*dz;
+   if(d2>R2)continue;
+   if(!menu&&d2>N2&&(dx*fx+dz*fz)<CS*Math.sqrt(d2))continue;
+   im.setMatrixAt(k++,r.m);
+  }
+  im.count=k;im.instanceMatrix.needsUpdate=true;
+ }
 }
 
 // ---- трава, кусты, галька (instancing: по одному вызову отрисовки) ----
@@ -501,10 +543,10 @@ function scatter(mesh,n,rmax,ok,place,color){
 }
 {
  const bush=mergeGeo([blob(0,.45,0,.62,1,C(0x1f3a1a),C(0x4d7a2c)),blob(.5,.38,.2,.46,2,C(0x1f3a1a),C(0x5b8a30)),blob(-.4,.36,-.25,.42,3,C(0x1f3a1a),C(0x4d7a2c))]);
- const bm=new THREE.InstancedMesh(bush,leafMat,150);bm.frustumCulled=false;
- scatter(bm,150,108,(x,z,r)=>r>20&&(Math.abs(x-cityCenter.x)>58||Math.abs(z-cityCenter.z)>58),s=>s.setScalar(nrr(.8,1.5)),()=>C(0xffffff).lerp(C(0xd8e0a0),nr()*.6));
- const pm=new THREE.InstancedMesh(pebbleVars[0],rockMat,350);pm.frustumCulled=false;
- scatter(pm,350,120,()=>true,s=>s.setScalar(nrr(.25,.7)),()=>C(0xffffff).multiplyScalar(nrr(.7,1.2)));
+ const bm=new THREE.InstancedMesh(bush,leafMat,240);bm.frustumCulled=false;
+ scatter(bm,240,108*ISLAND_K,(x,z,r)=>r>20&&(Math.abs(x-cityCenter.x)>58||Math.abs(z-cityCenter.z)>58),s=>s.setScalar(nrr(.8,1.5)),()=>C(0xffffff).lerp(C(0xd8e0a0),nr()*.6));
+ const pm=new THREE.InstancedMesh(pebbleVars[0],rockMat,600);pm.frustumCulled=false;
+ scatter(pm,600,120*ISLAND_K,()=>true,s=>s.setScalar(nrr(.25,.7)),()=>C(0xffffff).multiplyScalar(nrr(.7,1.2)));
 }
 
 // ================== ГОРОД В СТИЛЕ OXIDE ==================
@@ -885,7 +927,7 @@ for(const c of colliders)gAdd(gridCol,c.x0-.4,c.x1+.4,c.z0-.4,c.z1+.4,c);
 
 
 // Каждый запуск — новая случайная точка появления на свободном пляже.
-const spawnAngle=Math.random()*Math.PI*2,spawnRadius=124+Math.random()*12;
+const spawnAngle=Math.random()*Math.PI*2,spawnRadius=(124+Math.random()*12)*ISLAND_K;
 const spawnX=Math.cos(spawnAngle)*spawnRadius,spawnZ=Math.sin(spawnAngle)*spawnRadius;
 const player={x:spawnX,z:spawnZ,yaw:Math.atan2(spawnX,spawnZ),pitch:0,speed:7};camera.position.set(player.x,terrainHeight(player.x,player.z)+1.72,player.z);
 const keys={};
@@ -1170,7 +1212,7 @@ function updHud(){
 }
 
 // ---------- адаптивное разрешение: держит FPS на слабых телефонах ----------
-let _fr=0,_ft=performance.now(),curPR=renderer.getPixelRatio();const MAXPR=curPR,MINPR=.6;
+let _fr=0,_ft=performance.now(),curPR=renderer.getPixelRatio();const MAXPR=curPR,MINPR=.8;
 function adaptRes(now){
  _fr++;const el=now-_ft;if(el<2500)return;
  const fps=_fr*1000/el;_fr=0;_ft=now;if(!started||el>6000)return;
@@ -1181,7 +1223,7 @@ function adaptRes(now){
 // ---------- общий тик кадра ----------
 function frameTick(dt){
  const now=performance.now();
- adaptRes(now);xmasUpdate(now,dt);updProj(dt);updParticles(dt);updWorld(dt,now);
+ adaptRes(now);updInst();xmasUpdate(now,dt);updProj(dt);updParticles(dt);updWorld(dt,now);
  for(const g of gifts){g.m.position.y=g.y+.06+Math.sin(now*.002+g.ph)*.07;g.m.rotation.y+=dt*.5}
  if(flashT>0){flashT-=dt;if(flashT<=0)flashM.visible=false}
  if(useHeld&&started){const it=slots[selected],d=it&&itemDefs[it.id];if(d&&(d.type==='tool'||d.auto))useItem()}
@@ -1253,7 +1295,7 @@ function gather(){
  if(o.hp<=0){
   if(o.type==='tree'){addItem('wood',50,true);if(Math.random()<.5){addItem('cloth',8+(Math.random()*8|0),true);gotCloth=true}}
   else{addItem('stone',50,true);if(def.ore)addItem('metal',def.ore,true)}
-  refresh();o.alive=false;scene.remove(o.mesh);shadowDirty=true;if(o.type==='tree')addStump(o.mesh.position,o.s);
+  refresh();o.alive=false;_idirty=true;shadowDirty=true;if(o.type==='tree')addStump(o.mesh.position,o.s);
  }
  if(o.type==='tree')toast(o.hp<=0?'Дерево сломано: +50 дерева'+(gotCloth?', +ткань':''):'Удар по дереву ('+Math.max(0,Math.round(20-o.hp))+'/20)');
  else toast(o.hp<=0?'Камень добыт: +50 камня'+(def.ore?', +'+def.ore+' металла':''):'Удар по камню');
@@ -1616,7 +1658,7 @@ function updDayNight(dt){
  const top=lerpA(SKYK.night[0],lerpA(SKYK.dusk[0],SKYK.day[0],t1),t2),hor=lerpA(SKYK.night[1],lerpA(SKYK.dusk[1],SKYK.day[1],t1),t2);
  skyU.topC.value.setRGB(top[0],top[1],top[2]);skyU.horC.value.setRGB(hor[0],hor[1],hor[2]);
  skyU.sunDir.value.copy(_sunDir);skyU.moonDir.value.copy(_moonDir);skyU.night.value=nightF;skyU.time.value+=dt;
- scene.fog.color.setRGB(hor[0],hor[1],hor[2]);scene.fog.far=360+160*dayF;
+ scene.fog.color.setRGB(hor[0],hor[1],hor[2]);scene.fog.far=(360+160*dayF)*1.25;
  // основной источник света: солнце днём, луна ночью
  const sunUp=e>=0,dir=sunUp?_sunDir:_moonDir;
  if(sunUp){const w=smooth01(e/.4);sun.color.setRGB(1,.45+.43*w,.2+.49*w);sun.intensity=3.6*smooth01(e/.35)}
@@ -1692,7 +1734,7 @@ function makeAnimalMesh(type){
 }
 function randSpot(minD){
  for(let t=0;t<80;t++){
-  const ang=Math.random()*6.2832,r=26+Math.random()*80,x=Math.cos(ang)*r,z=Math.sin(ang)*r;
+  const ang=Math.random()*6.2832,r=26+Math.random()*80*ISLAND_K,x=Math.cos(ang)*r,z=Math.sin(ang)*r;
   if(inCity(x,z,6)||terrainHeight(x,z)<-.3||!canStandAt(x,z))continue;
   if(minD&&Math.hypot(x-player.x,z-player.z)<minD)continue;
   return{x,z};
@@ -1706,7 +1748,7 @@ function spawnAnimal(type,minD){
   home:{x:p.x,z:p.z},attackCd:0,dead:false,deadT:0,fall:0,side:Math.random()<.5?1:-1,wounded:false,phase:Math.random()*6};
  m.g.position.set(a.x,a.y,a.z);m.g.rotation.y=a.heading;scene.add(m.g);animals.push(a);return true;
 }
-for(const t in ANIMALS)for(let i=0;i<ANIMALS[t].n;i++)spawnAnimal(t,0);
+for(const t in ANIMALS)for(let i=0,N=Math.ceil(ANIMALS[t].n*ISLAND_K);i<N;i++)spawnAnimal(t,0);
 
 const BLOOD=[C(0xb3121a),C(0x7a0c12),C(0xd62a2a)];
 function hurtAnimal(a,dmg,x,y,z){
@@ -1752,7 +1794,7 @@ function harvest(a){
  lastLoot=now;addItem('meat',m,true);addItem('cloth',c,true);selectSlot(selected,true);
  removeAnimal(a);sfx('craft');updHud();toast('🥩 Мясо ×'+m+', 🧵 ткань ×'+c,2800);
 }
-function canWalk(x,z){return canStandAt(x,z)&&!inCity(x,z,0)&&x*x+z*z<108*108}
+function canWalk(x,z){return canStandAt(x,z)&&!inCity(x,z,0)&&x*x+z*z<(108*ISLAND_K)**2}
 function stepAnimal(a,dt){
  const S=a.s,dx=player.x-a.x,dz=player.z-a.z,dP=Math.hypot(dx,dz),playing=started;
  a.stateT-=dt;if(a.attackCd>0)a.attackCd-=dt;
