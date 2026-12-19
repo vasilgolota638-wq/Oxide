@@ -1121,6 +1121,7 @@ function openGift(g){
 function useItem(){
  if(!started||layoutMode)return;
  const g=nearGift();if(g){openGift(g);return}
+ const bg=window.MP?window.MP.nearBag():null;if(bg){window.MP.lootBag(bg);return}
  const cp=nearCorpse();if(cp){harvest(cp);return}
  const it=slots[selected];if(!it){toast('Выбери предмет в быстром слоте');return}
  const d=itemDefs[it.id];
@@ -1144,6 +1145,7 @@ function updHud(){
  if(!started){if(pe)pe.style.display='none';return}
  let t='';
  if(nearGift())t='🎁 СОБРАТЬ — открыть подарок';
+ else if(window.MP&&window.MP.nearBag())t='🎒 СОБРАТЬ — сумка '+window.MP.nearBag().n;
  else if(nearCorpse())t='🥩 СОБРАТЬ — разделать тушу';
  if(pe){pe.textContent=t;pe.style.display=t?'block':'none'}
 }
@@ -1622,9 +1624,14 @@ function hurtPlayer(d){
  sfx('hit');if(pHP<=0)diePlayer();updHud();
 }
 function diePlayer(){
+ try{if(window.MP)window.MP.dropBag(player.x,player.z)}catch(e){console.warn(e)}
+ for(let i=0;i<slots.length;i++)slots[i]=null;
+ slots[0]={id:'axe',count:1};pickedSlot=null;useHeld=false;
+ try{closePanel()}catch(e){}
  pHP=100;player.x=spawnX;player.z=spawnZ;player.yaw=Math.atan2(spawnX,spawnZ);player.pitch=0;
  for(const a of animals)if(!a.dead&&a.state==='chase'){a.state='idle';a.stateT=3}
- toast('☠ Тебя убили. Возрождение на пляже',3800);
+ selectSlot(0,true);renderHotbar();updAmmo();updHud();
+ toast('☠ Тебя убили. Вещи остались в сумке на месте смерти. Возрождение на пляже',4200);
 }
 function eatItem(it){
  const d=itemDefs[it.id];if(pHP>=100){toast('Здоровье полное');return}
@@ -1913,6 +1920,12 @@ function onState(all){
     if(typeof p.hp==='number'){o.hpGuess=false;const h=Math.max(0,Math.min(100,p.hp));if(Math.round(h)!==Math.round(o.hp)){o.hp=h;drawNick(o)}}
     const hid=p.held||null;if(o.held!==hid){o.held=hid;setHeld(o,hid)}
     if(Array.isArray(p.hits))for(const h of p.hits)takeHit(id,h);
+    o.bags=Array.isArray(p.bags)?p.bags:[];
+    if(Array.isArray(p.looted))for(const lid of p.looted){
+      if(typeof lid!=='string')continue;
+      claimedBags[lid]=1;
+      const i=myBags.findIndex(b=>b.id===lid);if(i>=0)myBags.splice(i,1);
+    }
   }
   for(const id in others)if(!all[id])dropRemote(id);
 }
@@ -1950,9 +1963,105 @@ function takeHit(from,d){
   const dmg=Math.max(0,Math.min(60,+d.dmg||0));if(!dmg)return;
   const nm=(others[from]&&others[from].name)||'игрок',was=pHP;
   hurtPlayer(dmg);
-  if(was-dmg<=0)setTimeout(()=>toast('☠ Тебя убил '+nm,3500),60);
+  if(was-dmg<=0)setTimeout(()=>toast('☠ Тебя убил '+nm+' — твоя сумка осталась на месте смерти',4200),60);
 }
-window.MP={playerAt:playerAtI,meleeTarget:meleeTargetP,damage:damagePlayer,groundY:id=>others[id]?others[id].g.position.y:0};
+
+// ---------- СУМКА ПОСЛЕ СМЕРТИ ----------
+const myBags=[],sentLoots=[],takenBags={},claimedBags={},bagMeshes={};
+let bagView=[],bagIconTex=null;
+const BAG_RADIUS2=2.4*2.4;
+function cleanItems(arr){
+  const out=[];if(!Array.isArray(arr))return out;
+  for(const e of arr.slice(0,40)){
+    if(!Array.isArray(e))continue;const id=e[0],c=Math.floor(+e[1]);
+    if(typeof id!=='string'||!itemDefs[id]||!(c>0))continue;
+    out.push([id,Math.min(9999,c)]);
+  }
+  return out;
+}
+function dropBag(x,z){
+  const m={};
+  for(const s of slots)if(s&&itemDefs[s.id]&&s.count>0)m[s.id]=(m[s.id]||0)+s.count;
+  const items=Object.keys(m).map(id=>[id,m[id]]);
+  if(!items.length)return;
+  if(items.length===1&&items[0][0]==='axe'&&items[0][1]===1)return;   // только стартовый топор — сумку не роняем
+  myBags.push({id:(myId||'local')+'-'+Date.now().toString(36),x,z,n:(lbState&&lbState.name)||'игрок',items,t:Date.now()});
+  while(myBags.length>5)myBags.shift();
+  syncBags();
+}
+function makeBagMesh(){
+  const g=new THREE.Group();
+  const bx=(w,h,d,c,x,y,z)=>{const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),new THREE.MeshLambertMaterial({color:c}));m.position.set(x,y,z);g.add(m);return m};
+  bx(.5,.38,.3,0x5b4630,0,.19,0);bx(.52,.1,.32,0x453423,0,.42,0);bx(.3,.18,.08,0x6e5638,0,.16,-.18);
+  bx(.06,.4,.31,0x2e2a24,-.15,.2,0);bx(.06,.4,.31,0x2e2a24,.15,.2,0);
+  if(!bagIconTex){
+    const c=document.createElement('canvas');c.width=c.height=128;const x=c.getContext('2d');
+    x.font='84px serif';x.textAlign='center';x.textBaseline='middle';x.fillText('🎒',64,70);
+    bagIconTex=new THREE.CanvasTexture(c);bagIconTex.colorSpace=THREE.SRGBColorSpace;
+  }
+  const icon=new THREE.Sprite(new THREE.SpriteMaterial({map:bagIconTex,transparent:true,depthWrite:false}));
+  icon.scale.set(.7,.7,1);icon.position.y=1;g.add(icon);
+  if(typeof glowTex!=='undefined'){
+    const gl=new THREE.Sprite(new THREE.SpriteMaterial({map:glowTex,color:0xffd070,transparent:true,blending:THREE.AdditiveBlending,depthWrite:false,fog:false}));
+    gl.scale.set(1.5,1.5,1);gl.position.y=.35;g.add(gl);
+  }
+  g.userData.icon=icon;return g;
+}
+function bagList(){
+  const list=[];
+  for(const b of myBags)list.push({id:b.id,x:b.x,z:b.z,n:b.n,items:b.items,ref:b});
+  for(const oid in others){
+    const o=others[oid];if(!o.bags)continue;
+    for(const r of o.bags){
+      if(!r||typeof r.i!=='string')continue;
+      const x=+r.x,z=+r.z;if(!Number.isFinite(x)||!Number.isFinite(z))continue;
+      const items=cleanItems(r.it);if(!items.length)continue;
+      list.push({id:r.i,x,z,n:String(r.n||'игрок').slice(0,16),items});
+    }
+  }
+  return list.filter(v=>!takenBags[v.id]&&!claimedBags[v.id]);
+}
+function syncBags(){
+  const now=Date.now();
+  for(let i=myBags.length-1;i>=0;i--)if(now-myBags[i].t>300000)myBags.splice(i,1);   // сумка лежит 5 минут
+  bagView=bagList();
+  const seen={};
+  for(const v of bagView){
+    seen[v.id]=1;
+    if(!bagMeshes[v.id]){
+      const m=makeBagMesh();m.position.set(v.x,terrainHeight(v.x,v.z),v.z);m.rotation.y=Math.random()*6.28;
+      scene.add(m);bagMeshes[v.id]={m,ph:Math.random()*6};
+    }
+  }
+  for(const id in bagMeshes)if(!seen[id]){scene.remove(bagMeshes[id].m);delete bagMeshes[id]}
+}
+setInterval(syncBags,120);
+function nearBagI(){
+  if(!started)return null;
+  let best=null,bd=BAG_RADIUS2;
+  for(const v of bagView){
+    if(takenBags[v.id]||claimedBags[v.id])continue;
+    const dx=v.x-player.x,dz=v.z-player.z,d=dx*dx+dz*dz;
+    if(d<bd){bd=d;best=v}
+  }
+  return best;
+}
+function lootBagI(b){
+  const now=performance.now();if(now-lastLoot<400)return;
+  if(takenBags[b.id]||claimedBags[b.id])return;
+  const map={};for(const [id,c] of b.items)map[id]=(map[id]||0)+c;
+  if(!fitsInventory(map)){toast('Рюкзак полон — освободи место',2200);return}
+  lastLoot=now;takenBags[b.id]=1;
+  for(const id in map)addItem(id,map[id],true);
+  selectSlot(selected,true);renderHotbar();updAmmo();
+  sentLoots.push({id:b.id,t:now});
+  if(b.ref){const i=myBags.indexOf(b.ref);if(i>=0)myBags.splice(i,1)}
+  if(socket&&socket.connected)socket.emit('loot',{bag:b.id});
+  sfx('loot');
+  toast('🎒 Сумка '+b.n+': '+b.items.map(([id,c])=>itemDefs[id].icon+c).join(' '),3500);
+  syncBags();updHud();
+}
+window.MP={playerAt:playerAtI,meleeTarget:meleeTargetP,damage:damagePlayer,groundY:id=>others[id]?others[id].g.position.y:0,dropBag,nearBag:nearBagI,lootBag:lootBagI};
 
 // плавное движение чужих игроков
 let last=performance.now();
@@ -1960,6 +2069,7 @@ let last=performance.now();
   requestAnimationFrame(loop);
   const dt=Math.min(.1,(now-last)/1000);last=now;
   const k=Math.min(1,dt*12);
+  const tb=now*.003;for(const bid in bagMeshes){const e=bagMeshes[bid];e.m.userData.icon.position.y=1+Math.sin(tb+e.ph)*.08}
   for(const id in others){
     const o=others[id],g=o.g,u=g.userData,ox=g.position.x,oz=g.position.z;
     g.position.x+=(o.tx-ox)*k;
@@ -2004,8 +2114,9 @@ connect();
 setInterval(()=>{
   if(!socket||!socket.connected)return;
   const t=performance.now();while(sentHits.length&&t-sentHits[0].t>2500)sentHits.shift();
+  while(sentLoots.length&&t-sentLoots[0].t>4000)sentLoots.shift();
   const sl=slots[selected];
-  socket.volatile.emit('me',{active:!!started,name:lbState.name,x:player.x,z:player.z,yaw:player.yaw,hp:Math.round(pHP),held:sl?sl.id:null,hits:sentHits.map(h=>({to:h.to,dmg:h.dmg,seq:h.seq}))});
+  socket.volatile.emit('me',{active:!!started,name:lbState.name,x:player.x,z:player.z,yaw:player.yaw,hp:Math.round(pHP),held:sl?sl.id:null,hits:sentHits.map(h=>({to:h.to,dmg:h.dmg,seq:h.seq})),bags:myBags.map(b=>({i:b.id,x:Math.round(b.x*10)/10,z:Math.round(b.z*10)/10,n:b.n,it:b.items})),looted:sentLoots.map(l=>l.id)});
 },66);
 }
 
