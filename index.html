@@ -996,8 +996,8 @@ const itemDefs={
  arrow:{name:'Стрела',short:'Стрелы',icon:'🪶',stack:200},
  bullet:{name:'Патрон',short:'Патроны',icon:'🔸',stack:300},
  shell:{name:'Картечь',short:'Картечь',icon:'🟥',stack:100},
- rocket:{name:'Ракета',short:'Ракеты',icon:'🚀',stack:10,desc:'Взрывает одну деревянную стену. Для ракетницы'},
- rlauncher:{name:'Ракетница',short:'Ракетница',icon:'🚀',stack:1,type:'ranged',ammo:'rocket',kind:'rocket',cd:2,speed:55,pellets:1,spread:0,g:0,life:3,dmg:50,snd:'big',desc:'Стреляет ракетами. Ракета сносит одну деревянную стену'}
+ rocket:{name:'Ракета',short:'Ракеты',icon:'🚀',stack:10,desc:'Сносит одну деталь постройки: стену, пол или потолок. Для ракетницы'},
+ rlauncher:{name:'Ракетница',short:'Ракетница',icon:'🚀',stack:1,type:'ranged',ammo:'rocket',kind:'rocket',cd:2,speed:55,pellets:1,spread:0,g:0,life:3,dmg:50,snd:'big',desc:'Стреляет ракетами. Одна ракета сносит стену, пол или потолок'}
 };
 // Первые пять ячеек — быстрые слоты, остальные пятнадцать — рюкзак.
 // Это один общий инвентарь: предмет можно перетащить или переместить нажатием.
@@ -1044,9 +1044,18 @@ mkHeld('rifle',g=>{
  hB(g,.05,.2,.08,DARK,0,-.15,-.2,.3);hB(g,.065,.07,.3,LWOOD,0,-.005,-.52);hB(g,.06,.13,.32,LWOOD,0,-.04,.2,.1);hB(g,.015,.05,.015,DARK,0,.1,-.9);
 },true,[0,.03,-.95]);
 mkHeld('rlauncher',g=>{
-  hC(g,.055,.055,.9,0x4a5a3a,0,.02,-.4,Math.PI/2,0,0,.5,.5);hC(g,.075,.055,.12,GUN,0,.02,-.88,Math.PI/2);
-  hB(g,.05,.13,.07,DARK,0,-.1,-.1,.2);hB(g,.06,.12,.3,LWOOD,0,-.03,.2,.1);
-},true,[0,.02,-.95]);
+  const OL=0x4b5320;
+  hC(g,.05,.05,1.0,OL,0,.02,-.35,Math.PI/2,0,0,.55,.4);                 // труба
+  hC(g,.078,.045,.16,DARK,0,.02,.2,Math.PI/2,0,0,.5,.5);                 // раструб сзади
+  hC(g,.064,.064,.07,GUN,0,.02,-.84,Math.PI/2,0,0,.4,.7);                // обод дула
+  hC(g,.062,.062,.34,LWOOD,0,.02,-.12,Math.PI/2,0,0,.8);                 // термо-накладка
+  hC(g,.04,.04,.2,0x7a7a6a,0,.02,-.98,Math.PI/2,0,0,.4,.6);              // боеголовка
+  hC(g,.042,.042,.03,0xb02a1a,0,.02,-.88,Math.PI/2);                     // красный поясок
+  hC(g,.045,.004,.16,0x9a9a8a,0,.02,-1.16,Math.PI/2,0,0,.4,.6);          // носовой конус
+  hB(g,.02,.02,.55,GUN,0,.085,-.3,0,0,0,.4,.7);hB(g,.03,.07,.12,DARK,0,.12,-.25);hC(g,.025,.025,.1,GUN,0,.12,-.42,Math.PI/2); // планка и прицел
+  hB(g,.05,.15,.06,DARK,0,-.1,-.02,.28);hB(g,.04,.11,.05,DARK,0,-.1,-.46,-.12); // рукоятки
+  hB(g,.012,.05,.05,GUN,0,-.035,-.08);                                   // спуск
+},true,[0,.02,-1.25]);
 mkHeld('bow',g=>{
  const arc=new THREE.Mesh(new THREE.TorusGeometry(.42,.017,6,18,Math.PI),hmat(0x6b4a2b,.8));arc.rotation.set(0,Math.PI/2,-Math.PI/2);g.add(arc);
  hC(g,.004,.004,.84,0xe8e2cf,0,0,0);
@@ -1110,20 +1119,43 @@ function projHit(x,y,z){
  return false;
 }
 function updProj(dt){
+ updExpl(dt);
  for(const p of PROJ){
   if(!p.on)continue;p.life-=dt;if(p.life<=0){p.on=false;p.m.visible=false;continue}
   const steps=Math.max(1,Math.ceil(p.v.length()*dt/(p.kind==='rocket'?.15:.8))),h=dt/steps;let hit=false;
-  for(let s=0;s<steps&&!hit;s++){p.v.y-=p.g*h;p.m.position.addScaledVector(p.v,h);const q=p.m.position;const an=animalAt(q.x,q.y,q.z);const pl=window.MP?window.MP.playerAt(q.x,q.y,q.z):null;if(pl){hit=true;window.MP.damage(pl,PVP_RANGED[p.wid]||p.dmg||20,q.x,q.y,q.z,q.y-window.MP.groundY(pl)>1.5);sfx('hit')}else if(an){hit=true;hurtAnimal(an,p.dmg||20,q.x,q.y,q.z);sfx('hit')}else if(projHit(q.x,q.y,q.z)){hit=true;burst(q.x,q.y,q.z,p.kind==='arrow'?4:7,2.4,SPARK,.45,9)}}
+  for(let s=0;s<steps&&!hit;s++){p.v.y-=p.g*h;p.m.position.addScaledVector(p.v,h);const q=p.m.position;const an=animalAt(q.x,q.y,q.z);const pl=window.MP?window.MP.playerAt(q.x,q.y,q.z):null;if(pl){hit=true;window.MP.damage(pl,PVP_RANGED[p.wid]||p.dmg||20,q.x,q.y,q.z,q.y-window.MP.groundY(pl)>1.5);sfx('hit')}else if(an){hit=true;hurtAnimal(an,p.dmg||20,q.x,q.y,q.z);sfx('hit')}else if(projHit(q.x,q.y,q.z)||(p.kind==='rocket'&&rocketStruct(q))){hit=true;burst(q.x,q.y,q.z,p.kind==='arrow'?4:7,2.4,SPARK,.45,9)}}
   if(hit){if(p.kind==='rocket')rocketBoom(p.m.position);p.on=false;p.m.visible=false}else{_t.copy(p.m.position).add(p.v);p.m.lookAt(_t)}
  }
 }
+const EXP=[];
+{const mkS=(c,add)=>{const m=new THREE.Sprite(new THREE.SpriteMaterial({map:glowTex,color:c,transparent:true,blending:add?THREE.AdditiveBlending:THREE.NormalBlending,depthWrite:false,fog:false}));m.visible=false;scene.add(m);return m};
+ const rg=new THREE.RingGeometry(.6,1,24);rg.rotateX(-Math.PI/2);
+ for(let i=0;i<4;i++){const ring=new THREE.Mesh(rg,new THREE.MeshBasicMaterial({color:0xffd9a0,transparent:true,blending:THREE.AdditiveBlending,depthWrite:false,side:THREE.DoubleSide}));ring.visible=false;scene.add(ring);
+  EXP.push({on:false,t:0,x:0,y:0,z:0,fire:mkS(0xff6a1a,1),core:mkS(0xfff2b0,1),ring,smoke:[0,1,2,3,4].map(()=>({s:mkS(0x555555,0),dx:0,dz:0}))})}}
+function explode(x,y,z){const e=EXP.find(q=>!q.on)||EXP[0];e.on=true;e.t=0;e.x=x;e.y=y;e.z=z;for(const m of e.smoke){m.dx=(Math.random()-.5)*2.4;m.dz=(Math.random()-.5)*2.4}
+ burst(x,y,z,50,9,SPARK,1,6);sfx('big')}
+function updExpl(dt){for(const e of EXP){if(!e.on)continue;const t=(e.t+=dt);
+ if(t>1.6){e.on=false;e.fire.visible=e.core.visible=e.ring.visible=false;for(const m of e.smoke)m.s.visible=false;continue}
+ const f=t<.5?1-t/.5:0;e.fire.visible=f>0;e.fire.position.set(e.x,e.y+.6+t*1.2,e.z);e.fire.scale.setScalar(2+t*14);e.fire.material.opacity=f;
+ const c=t<.18?1-t/.18:0;e.core.visible=c>0;e.core.position.set(e.x,e.y+.5,e.z);e.core.scale.setScalar(2.5+t*10);e.core.material.opacity=c;
+ const r=t<.45?1-t/.45:0;e.ring.visible=r>0;e.ring.position.set(e.x,e.y+.1,e.z);e.ring.scale.setScalar(1+t*18);e.ring.material.opacity=r*.7;
+ for(const m of e.smoke){m.s.visible=true;m.s.position.set(e.x+m.dx*t,e.y+.8+t*2.4,e.z+m.dz*t);m.s.scale.setScalar(1.5+t*4);m.s.material.opacity=Math.max(0,1-t/1.6)*.5}}}
+function rocketStruct(q){
+ for(const r of bRoofs.values())if(Math.abs(q.x-r.i*BS)<1.5&&Math.abs(q.z-r.j*BS)<1.5&&q.y>r.y+BWH-.1&&q.y<r.y+BWH+.3)return true;
+ for(const f of bFloors.values())if(Math.abs(q.x-f.i*BS)<1.5&&Math.abs(q.z-f.j*BS)<1.5&&q.y>f.bot&&q.y<f.top+.1)return true;
+ return false}
 function rocketBoom(q){
- burst(q.x,q.y,q.z,45,7,SPARK,.9,6);sfx('big');
+ explode(q.x,q.y,q.z);
  let best=null,bd=1.4;
- for(const w of bWalls.values()){const hl=1.5,dx=w.o===0?Math.max(0,Math.abs(q.x-w.cx)-hl):Math.abs(q.x-w.cx),dz=w.o===0?Math.abs(q.z-w.cz):Math.max(0,Math.abs(q.z-w.cz)-hl),d=Math.hypot(dx,dz);if(d<bd&&q.y>w.base-.5&&q.y<w.base+BWH+.6){bd=d;best=w}}
+ const dist=(cx,cz,hx,hz)=>Math.hypot(Math.max(0,Math.abs(q.x-cx)-hx),Math.max(0,Math.abs(q.z-cz)-hz));
+ for(const w of bWalls.values()){const d=w.o===0?dist(w.cx,w.cz,1.5,0):dist(w.cx,w.cz,0,1.5);if(d<bd&&q.y>w.base-.5&&q.y<w.base+BWH+.6){bd=d;best={k:'wall',o:w.o,i:w.i,j:w.j,w}}}
+ for(const r of bRoofs.values()){const d=dist(r.i*BS,r.j*BS,1.5,1.5);if(d<bd&&q.y>r.y+BWH-.6&&q.y<r.y+BWH+.9){bd=d;best={k:'roof',i:r.i,j:r.j,r}}}
+ for(const f of bFloors.values()){const d=dist(f.i*BS,f.j*BS,1.5,1.5);if(d<bd&&q.y>f.bot-.6&&q.y<f.top+.6){bd=d;best={k:'floor',i:f.i,j:f.j,f}}}
  if(!best)return;
- if(bOnline())bNet({t:'boom',o:best.o,i:best.i,j:best.j,x:q.x,z:q.z},res=>{if(res&&res.ok)toast('💥 Стена разрушена',1200);else if(res&&res.msg)toast('🚫 '+res.msg)});
- else{bRemoveWall(best);bDone();toast('💥 Стена разрушена',1200)}
+ const say={wall:'💥 Стена разрушена',roof:'💥 Потолок разрушен',floor:'💥 Фундамент разрушен'}[best.k];
+ if(bOnline()){bNet({t:'boom',k:best.k,o:best.o,i:best.i,j:best.j,x:q.x,y:q.y,z:q.z},res=>{if(res&&res.ok)toast(say,1200);else if(res&&res.msg)toast('🚫 '+res.msg)});return}
+ if(best.k==='wall')bRemoveWall(best.w);else if(best.k==='roof')bRemoveRoof(best.r);else bRemoveFloor(best.f);
+ bDone();toast(say,1200)
 }
 function shoot(def){
  if(hitCooldown>0)return;
@@ -2985,6 +3017,8 @@ async function connect(){
     socket.on('state',onState);
     socket.on('b:snap',d=>{if(!d||!window.bSnap)return;try{window.bSnap(d)}catch(e){console.error(e);toast('Ошибка построек: '+e.message,4000)}});
     socket.on('hit',d=>{if(d)takeHit(d.from,d)});
+    socket.on('b:boom',d=>{if(d&&Number.isFinite(d.x)&&Number.isFinite(d.y)&&Number.isFinite(d.z))explode(d.x,d.y,d.z)});
+    socket.on('chat',d=>{if(d&&window.ooChat)window.ooChat.add(d)});
     socket.on('gifts',d=>{
       if(!d)return;
       if(Number.isFinite(d.now))giftClockOffset=d.now-Date.now();
@@ -2994,6 +3028,20 @@ async function connect(){
   }catch(e){setStat('🌐 нет сервера')}
 }
 connect();
+
+// ---------- ЧАТ ----------
+{const st=document.createElement('style');
+ st.textContent='#ooC{position:fixed;left:8px;top:96px;z-index:60;font:13px system-ui,sans-serif;color:#fff;width:64vw;max-width:340px;pointer-events:none}#ooC .m{background:rgba(0,0,0,.5);padding:3px 8px;border-radius:8px;margin-bottom:3px;word-break:break-word}#ooC b{color:#ffd36a}#ooCb{pointer-events:auto;background:rgba(0,0,0,.55);border:0;color:#fff;font-size:20px;border-radius:50%;width:40px;height:40px;margin-bottom:4px}#ooCi{display:none;gap:4px;pointer-events:auto}#ooCi input{flex:1;min-width:0;font-size:16px;padding:6px 8px;border-radius:8px;border:0}#ooCi button{border:0;border-radius:8px;padding:6px 12px;background:#ffd36a}';
+ document.head.appendChild(st);
+ const box=document.createElement('div');box.id='ooC';box.innerHTML='<button id="ooCb">💬</button><div id="ooCl"></div><div id="ooCi"><input maxlength="120" placeholder="Сообщение"><button>➤</button></div>';document.body.appendChild(box);
+ const btn=box.querySelector('#ooCb'),list=box.querySelector('#ooCl'),bar=box.querySelector('#ooCi'),inp=bar.querySelector('input');
+ const close=()=>{bar.style.display='none';inp.blur()};
+ const send=()=>{const t=inp.value.trim();if(t&&socket&&socket.connected)socket.emit('chat',t);inp.value='';close()};
+ btn.onclick=()=>{if(bar.style.display==='flex')close();else{bar.style.display='flex';inp.focus()}};
+ bar.querySelector('button').onclick=send;
+ for(const ev of ['keydown','keyup','keypress'])inp.addEventListener(ev,e=>{e.stopPropagation();if(ev==='keydown'){if(e.key==='Enter')send();else if(e.key==='Escape')close()}});
+ window.ooChat={add(d){const m=document.createElement('div'),n=document.createElement('b');m.className='m';n.textContent=String(d.n||'игрок').slice(0,24)+': ';m.append(n,document.createTextNode(String(d.t||'').slice(0,120)));list.appendChild(m);
+  while(list.children.length>7)list.firstChild.remove();setTimeout(()=>m.remove(),20000)}}}
 
 // отправка своей позиции ~15 раз в секунду
 setInterval(()=>{

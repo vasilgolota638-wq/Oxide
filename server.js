@@ -231,14 +231,23 @@ function act(sock, m) {
       if (a.locked && !a.auth.includes(uid)) return no('Заперто');
       a.items = cleanItems(m.items, WARD_CAP[a.kind]); dirty(); return { ok: true };
     }
-    case 'boom': {                         // ракета сносит одну стену (любую, не только свою)
-      const key = m.o + ',' + m.i + ',' + m.j, w = S.walls[key]; if (!w) return no('Нет стены');
+    case 'boom': {                         // ракета сносит одну деталь (стену, пол или крышу), любую, не только свою
       if (!num(m.x) || !num(m.z)) return no('Ошибка');
       const now = Date.now(); if (now - (sock.lastBoom || 0) < 700) return no('Слишком часто'); sock.lastBoom = now;
-      const [cx, cz] = wpos(w.o, w.i, w.j);
+      let cx, cz, tbl, key;
+      if (m.k === 'floor' || m.k === 'roof') {
+        if (!int(m.i) || !int(m.j)) return no('Ошибка');
+        tbl = m.k === 'floor' ? S.floors : S.roofs; key = m.i + ',' + m.j; cx = m.i * BS; cz = m.j * BS;
+      } else {
+        if (!(m.o === 0 || m.o === 1) || !int(m.i) || !int(m.j)) return no('Ошибка');
+        tbl = S.walls; key = m.o + ',' + m.i + ',' + m.j; [cx, cz] = wpos(m.o, m.i, m.j);
+      }
+      if (!tbl[key]) return no('Нет такой детали');
       if (!near(sock, cx, cz, 200)) return no('Слишком далеко');
       if (Math.hypot(m.x - cx, m.z - cz) > 4) return no('Мимо');
-      delete S.walls[key]; changed(); return { ok: true };
+      delete tbl[key]; changed();
+      if (num(m.y)) sock.broadcast.emit('b:boom', { x: m.x, y: m.y, z: m.z });
+      return { ok: true };
     }
 
     case 'del': {
@@ -401,6 +410,15 @@ function changed() {
       const dmg = clamp(Math.floor(num(d.dmg)), 0, 60);
       if (!dmg) return;
       io.to(d.to).emit('hit', { from: socket.id, to: d.to, dmg, seq: Math.floor(num(d.seq)) });
+    });
+
+    // чат: не чаще раза в 0,7 с, до 120 символов
+    let lastChat = 0;
+    socket.on('chat', t => {
+      if (typeof t !== 'string') return;
+      const now = Date.now(); if (now - lastChat < 700) return; lastChat = now;
+      t = t.replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, 120); if (!t) return;
+      io.emit('chat', { n: players[socket.id] ? players[socket.id].name : 'игрок', t });
     });
 
     socket.on('disconnect', () => { delete players[socket.id]; });
