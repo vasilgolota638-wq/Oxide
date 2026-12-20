@@ -1901,13 +1901,18 @@ itemDefs.bplan={name:'План строительства',short:'План',icon
 itemDefs.door={name:'Дверь',short:'Дверь',icon:'🚪',stack:5,type:'build',desc:'Ставится в стену с проёмом'};
 itemDefs.box={name:'Ящик',short:'Ящик',icon:'📦',stack:5,type:'build',desc:'Хранилище на 8 ячеек. Ставится на пол в доме. Можно запереть замком'};
 itemDefs.lock={name:'Кодовый замок',short:'Замок',icon:'🔒',stack:5,type:'build',desc:'Наведись на дверь, шкаф или ящик и задай код из 4 цифр'};
+itemDefs.mallet={name:'Киянка',short:'Киянка',icon:'⚒️',stack:1,type:'build',desc:'Держи в руке и жми СОБРАТЬ: сносит постройки и забирает ящики, шкафы и печки'};
+itemDefs.furnace={name:'Печка',short:'Печка',icon:'🔥',stack:3,type:'build',desc:'Жарит сырое мясо: положи мясо и дерево внутрь. Можно запереть замком'};
+itemDefs.cooked={name:'Жареное мясо',icon:'🍖',stack:100,type:'food',heal:50,desc:'Восстанавливает 50 здоровья'};
 itemDefs.wardrobe={name:'Шкаф',short:'Шкаф',icon:'🗄️',stack:3,type:'build',desc:'Хранилище на 12 ячеек. Можно запереть замком'};
 RECIPES.splice(1,0,
  {g:'Строительство',id:'bplan',cost:{wood:100,cloth:20}},
+ {id:'mallet',cost:{wood:40,stone:20}},
  {id:'door',cost:{wood:60,metal:10}},
  {id:'lock',cost:{metal:30,wood:10}},
  {id:'box',cost:{wood:40}},
- {id:'wardrobe',cost:{wood:80,cloth:20}}
+ {id:'wardrobe',cost:{wood:80,cloth:20}},
+ {id:'furnace',cost:{stone:100,wood:20}}
 );
 
 const bFloors=new Map(),bWalls=new Map(),bRoofs=new Map(),bWard=[],bGroup=new THREE.Group();scene.add(bGroup);
@@ -1951,6 +1956,13 @@ function mkBox(){const g=new THREE.Group();
  bBox(g,.92,.05,.92,0,.32,0,bMatDark);
  bBox(g,.16,.12,.04,0,.52,.47,bMatIron);
  const l=bBox(g,.11,.15,.06,0,.42,.48,bMatIron);l.visible=false;g.userData.lockM=l;return g}
+const bMatStone=new THREE.MeshStandardMaterial({color:0x7d807c,roughness:.95});
+const bMatFire=new THREE.MeshBasicMaterial({color:0xff8a2a});
+function mkFurnace(){const g=new THREE.Group();
+ bBox(g,.84,.9,.84,0,.45,0,bMatStone);bBox(g,.9,.08,.9,0,.92,0,bMatDark);bBox(g,.9,.08,.9,0,.04,0,bMatDark);
+ bBox(g,.26,.7,.26,.22,1.25,-.2,bMatStone);
+ bBox(g,.48,.32,.04,0,.5,.43,bMatDark);bBox(g,.38,.22,.04,0,.5,.44,bMatFire);
+ const l=bBox(g,.11,.15,.06,.3,.2,.44,bMatIron);l.visible=false;g.userData.lockM=l;return g}
 function mkWard(){const g=new THREE.Group();
  bBox(g,1.0,2.0,.55,0,1.0,0,bMatWard);bBox(g,1.06,.06,.6,0,2.03,0,bMatDark);
  bBox(g,.47,1.86,.03,-.245,1.0,.285,bMatDoor);bBox(g,.47,1.86,.03,.245,1.0,.285,bMatDoor);
@@ -2007,11 +2019,14 @@ function bAddWall(o,i,j,kind,base,ds){
  return w}
 function bSetDoor(w,ds){const p=mkDoor();w.m.add(p);w.door={p,open:!!ds.open,locked:!!ds.locked,code:ds.code||'',auth:!!ds.auth};bApplyDoor(w)}
 function bApplyDoor(w){const d=w.door;d.p.rotation.y=d.open?-1.65:0;d.p.userData.lockM.visible=!!d.locked;if(w.dcol)w.dcol.off=d.open}
-function wardRect(x,z,yaw,kind){const W=kind==='box'?.92:1,D=kind==='box'?.92:.55,cs=Math.abs(Math.cos(yaw)),sn=Math.abs(Math.sin(yaw)),ex=(cs*W+sn*D)/2,ez=(sn*W+cs*D)/2;return[x-ex,x+ex,z-ez,z+ez]}
+const bKind=k=>k==='box'||k==='furnace'?k:'ward';
+const bItemOf=k=>k==='box'?'box':k==='furnace'?'furnace':'wardrobe';
+const bWTitle=k=>k==='box'?'ЯЩИК':k==='furnace'?'ПЕЧКА':'ШКАФ';
+function wardRect(x,z,yaw,kind){const W=kind==='box'?.92:kind==='furnace'?.86:1,D=kind==='box'?.92:kind==='furnace'?.86:.55,cs=Math.abs(Math.cos(yaw)),sn=Math.abs(Math.sin(yaw)),ex=(cs*W+sn*D)/2,ez=(sn*W+cs*D)/2;return[x-ex,x+ex,z-ez,z+ez]}
 function bAddWard(x,z,y,yaw,items,st,kind){
- kind=kind==='box'?'box':'ward';
- const g=kind==='box'?mkBox():mkWard();g.position.set(x,y,z);g.rotation.y=yaw;bGroup.add(g);
- const r=wardRect(x,z,yaw,kind),col=bCol(r[0],r[1],r[2],r[3],y+(kind==='box'?.8:2.1));
+ kind=bKind(kind);
+ const g=kind==='box'?mkBox():kind==='furnace'?mkFurnace():mkWard();g.position.set(x,y,z);g.rotation.y=yaw;bGroup.add(g);
+ const r=wardRect(x,z,yaw,kind),col=bCol(r[0],r[1],r[2],r[3],y+(kind==='box'?.8:kind==='furnace'?1.4:2.1));
  const a={x,z,y,yaw,kind,items:items||[],locked:!!(st&&st.locked),code:(st&&st.code)||'',auth:!!(st&&st.auth),m:g,col};
  g.userData.lockM.visible=a.locked;bWard.push(a);return a}
 function bRemoveWall(w){for(const c of w.cols){c.off=true;gDel(c)}bGroup.remove(w.m);bWalls.delete(w.o+','+w.i+','+w.j)}
@@ -2066,7 +2081,7 @@ function bCompute(mode){
   return r}
  return r}
 function bWardTarget(kind){
- kind=kind==='box'?'box':'ward';
+ kind=bKind(kind);
  const p=bAimGround(7),x=Math.round(p.x*4)/4,z=Math.round(p.z*4)/4,r={type:kind,x,z,ok:false,msg:''};
  let yaw=Math.atan2(player.x-x,player.z-z);yaw=Math.round(yaw/(Math.PI/2))*(Math.PI/2);r.yaw=yaw;
  const rc=wardRect(x,z,yaw,kind),hs=[[rc[0],rc[2]],[rc[1],rc[2]],[rc[0],rc[3]],[rc[1],rc[3]]].map(([a,b])=>bGroundY(a,b)),y=Math.max(...hs);r.y=y;
@@ -2084,17 +2099,17 @@ function bGhost(key){
  if(bGhosts[key])return bGhosts[key];
  let g;
  if(key==='floor')g=mkFloor(.12,-.5);else if(key==='wall'||key==='doorway')g=mkWall(key);else if(key==='roof')g=mkRoof();
- else if(key==='ward')g=mkWard();else if(key==='box')g=mkBox();else if(key==='door'){g=new THREE.Group();g.add(mkDoor())}
+ else if(key==='ward')g=mkWard();else if(key==='box')g=mkBox();else if(key==='furnace')g=mkFurnace();else if(key==='door'){g=new THREE.Group();g.add(mkDoor())}
  g.traverse(o=>{if(o.isMesh){o.material=bGhostMat;o.castShadow=false;o.receiveShadow=false;if(o.visible===false)o.visible=false}});
  g.visible=false;scene.add(g);return bGhosts[key]=g}
 function bDoorways(){const a=[];for(const w of bWalls.values())if(w.kind==='doorway'&&!w.door)a.push({x:w.cx,y:w.base+1.05,z:w.cz,r:1.3,w});return a}
 function bInteractables(){const a=[];for(const w of bWalls.values())if(w.door)a.push({t:'door',o:w,x:w.cx,y:w.base+1.05,z:w.cz,r:.95});
- for(const w of bWard)a.push({t:'ward',o:w,x:w.x,y:w.y+(w.kind==='box'?.4:1),z:w.z,r:w.kind==='box'?.7:.8});return a}
+ for(const w of bWard)a.push({t:'ward',o:w,x:w.x,y:w.y+(w.kind==='ward'?1:.45),z:w.z,r:w.kind==='ward'?.8:.7});return a}
 function bPieces(){const a=[];
  for(const f of bFloors.values())a.push({t:'floor',o:f,x:f.i*BS,y:f.top,z:f.j*BS,r:1.3});
  for(const w of bWalls.values())a.push({t:'wall',o:w,x:w.cx,y:w.base+1.35,z:w.cz,r:1.3});
  for(const r of bRoofs.values())a.push({t:'roof',o:r,x:r.i*BS,y:r.y+BWH+.1,z:r.j*BS,r:1.3});
- for(const w of bWard)a.push({t:'ward',o:w,x:w.x,y:w.y+(w.kind==='box'?.4:1),z:w.z,r:w.kind==='box'?.7:.8});return a}
+ for(const w of bWard)a.push({t:'ward',o:w,x:w.x,y:w.y+(w.kind==='ward'?1:.45),z:w.z,r:w.kind==='ward'?.8:.7});return a}
 
 // ---------- действия ----------
 function bPay(cost){
@@ -2114,12 +2129,15 @@ function bPlace(r){
  else if(r.type==='wall'||r.type==='doorway')bAddWall(r.o,r.i,r.j,r.kind,r.base);
  else if(r.type==='roof')bAddRoof(r.i,r.j,r.y);
  bDone();toast('✅ '+BNAME[r.type]+' построен'+(r.type==='floor'?'':'а'),900)}
-function bWardNet(kind,r){const it=kind==='box'?'box':'wardrobe';renderHotbar();selectSlot(selected,true);
- bNet({t:'ward',kind,x:r.x,z:r.z,y:r.y,yaw:r.yaw},res=>{if(res&&res.ok){sfx('craft');toast(kind==='box'?'📦 Ящик поставлен':'🗄 Шкаф поставлен',1200)}
+function bWardNet(kind,r){const it=bItemOf(kind);renderHotbar();selectSlot(selected,true);
+ bNet({t:'ward',kind,x:r.x,z:r.z,y:r.y,yaw:r.yaw},res=>{if(res&&res.ok){sfx('craft');toast(kind==='box'?'📦 Ящик поставлен':kind==='furnace'?'🔥 Печка поставлена':'🗄 Шкаф поставлен',1200)}
   else{addItem(it,1,true);renderHotbar();selectSlot(selected,true);bFail(res)}})}
 function bPlaceBox(){
  const r=bWardTarget('box');if(!r.ok){toast('🚫 '+r.msg);return}
  takeItem('box',1);if(bOnline()){bWardNet('box',r);return}bAddWard(r.x,r.z,r.y,r.yaw,[],null,'box');renderHotbar();selectSlot(selected,true);bDone();toast('📦 Ящик поставлен',1200)}
+function bPlaceFurnace(){
+ const r=bWardTarget('furnace');if(!r.ok){toast('🚫 '+r.msg);return}
+ takeItem('furnace',1);if(bOnline()){bWardNet('furnace',r);return}bAddWard(r.x,r.z,r.y,r.yaw,[],null,'furnace');renderHotbar();selectSlot(selected,true);bDone();toast('🔥 Печка поставлена',1200)}
 function bPlaceDoor(){
  const h=bPick(bDoorways(),7);if(!h){toast('Наведись на стену с проёмом');return}
  takeItem('door',1);if(bOnline()){renderHotbar();selectSlot(selected,true);bNet({t:'door',o:h.w.o,i:h.w.i,j:h.w.j},res=>{if(res&&res.ok){sfx('craft');toast('🚪 Дверь установлена. Нажми СОБРАТЬ, чтобы открыть',2200)}else{addItem('door',1,true);renderHotbar();selectSlot(selected,true);bFail(res)}});return}bSetDoor(h.w,{});renderHotbar();selectSlot(selected,true);bDone();toast('🚪 Дверь установлена. Нажми СОБРАТЬ, чтобы открыть',2200)}
@@ -2140,7 +2158,7 @@ function bDemolishNet(h){
  if(h.t==='floor'){if(cellEdges(o.i,o.j).some(k=>bWalls.has(k))||bRoofs.has(o.i+','+o.j)){toast('Сначала убери стены и крышу');return}ref={k:'floor',i:o.i,j:o.j};m=bHalf(BCOST.floor)}
  else if(h.t==='roof'){ref={k:'roof',i:o.i,j:o.j};m=bHalf(BCOST.roof)}
  else if(h.t==='wall'){if(o.door&&o.door.locked&&!o.door.auth){toast('🔒 Заперто — сначала введи код');return}ref={k:'wall',o:o.o,i:o.i,j:o.j};m=bHalf(BCOST[o.kind]);if(o.door){m.door=(m.door||0)+1;if(o.door.locked)m.lock=(m.lock||0)+1}}
- else{if(o.locked&&!o.auth){toast('🔒 Заперто — сначала введи код');return}ref={k:'ward',id:o.id};m={[o.kind==='box'?'box':'wardrobe']:1};if(o.locked)m.lock=1}
+ else{if(o.locked&&!o.auth){toast('🔒 Заперто — сначала введи код');return}ref={k:'ward',id:o.id};m={[bItemOf(o.kind)]:1};if(o.locked)m.lock=1}
  if(!fitsInventory(m)){toast('Рюкзак полон — освободи место');return}
  bNet(Object.assign({t:'del'},ref),res=>{if(res&&res.ok){for(const id in m)if(m[id]>0)addItem(id,m[id],true);renderHotbar();selectSlot(selected,true);sfx('craft');toast('🗑 Снесено, возвращена часть ресурсов',1400)}else bFail(res)})}
 function bDemolish(){
@@ -2157,7 +2175,7 @@ function bDemolish(){
   if(!bRefund(m))return;bRemoveWall(o)}
  else{
   if(o.locked&&!o.auth){toast('🔒 Заперто — сначала введи код');return}
-  const m={[o.kind==='box'?'box':'wardrobe']:1};if(o.locked)m.lock=1;for(const s of o.items)m[s.id]=(m[s.id]||0)+s.count;
+  const m={[bItemOf(o.kind)]:1};if(o.locked)m.lock=1;for(const s of o.items)m[s.id]=(m[s.id]||0)+s.count;
   if(!bRefund(m))return;bRemoveWard(o)}
  bDone();toast('🗑 Снесено, возвращена часть ресурсов',1400)}
 function bToggleDoor(w){
@@ -2173,8 +2191,8 @@ function bToggleDoor(w){
 function bOpenWard(a){
  if(bOnline()){
   const go=code=>bNet({t:'wopen',id:a.id,code},res=>{if(res&&res.ok){a.items=res.items||[];bWardPanel(a)}else bFail(res,'❌ ')});
-  if(a.locked&&!a.auth)bCodePanel(a.kind==='box'?'ЯЩИК':'ШКАФ','Введи код замка',c=>go(c));else go();return}
- if(a.locked&&!a.auth){bCodePanel(a.kind==='box'?'ЯЩИК':'ШКАФ','Введи код замка',c=>{if(c===a.code){a.auth=true;bDirty=true;bWardPanel(a)}else toast('❌ Неверный код')});return}
+  if(a.locked&&!a.auth)bCodePanel(bWTitle(a.kind),'Введи код замка',c=>go(c));else go();return}
+ if(a.locked&&!a.auth){bCodePanel(bWTitle(a.kind),'Введи код замка',c=>{if(c===a.code){a.auth=true;bDirty=true;bWardPanel(a)}else toast('❌ Неверный код')});return}
  bWardPanel(a)}
 
 // ---------- панель кода и панель шкафа ----------
@@ -2190,7 +2208,23 @@ function bCodePanel(title,hint,cb){
    draw()})};
  draw()}
 function bWardPanel(a){
- {const bx=a.kind==='box';lootUI({title:bx?'ЯЩИК':'ШКАФ',items:a.items,cap:bx?8:12,compact:true,put:true,fullMsg:bx?'Ящик полон':'Шкаф полон',changed:()=>{bDirty=true;if(bOnline())bNet({t:'wset',id:a.id,items:a.items.filter(Boolean)})}})}}
+ const fk=a.kind==='furnace',bx=a.kind==='box',sync=()=>{bDirty=true;if(bOnline())bNet({t:'wset',id:a.id,items:a.items.filter(Boolean)})};
+ lootUI({title:bWTitle(a.kind),items:a.items,cap:bx?8:fk?6:12,compact:true,put:true,fullMsg:bx?'Ящик полон':fk?'Печка полна':'Шкаф полон',changed:sync,
+  extra:fk?()=>'<button class="menuBtn" data-cook style="margin-top:10px;padding:11px">🔥 ЖАРИТЬ МЯСО (1 дерево на 2 мяса)</button>':null,
+  bind:fk?render=>{const b=document.querySelector('[data-cook]');if(b)b.onclick=()=>{if(bCook(a)){sync();render()}}}:null})
+}
+function bCook(a){
+ const it=a.items,meat=it.find(x=>x&&x.id==='meat'),wood=it.find(x=>x&&x.id==='wood'),cooked=it.find(x=>x&&x.id==='cooked');
+ if(!meat){toast('Положи сырое мясо внутрь печки');return false}
+ if(!wood){toast('Нужны дрова — положи дерево внутрь');return false}
+ const n=Math.min(meat.count,wood.count*2,cooked?100-cooked.count:100);
+ if(n<=0){toast('Нет места для готового мяса');return false}
+ const burn=Math.ceil(n/2),left=it.length-(meat.count===n?1:0)-(wood.count===burn?1:0);
+ if(!cooked&&left>=6){toast('Нет места для готового мяса');return false}
+ meat.count-=n;wood.count-=burn;
+ if(cooked)cooked.count+=n;else it.push({id:'cooked',count:n});
+ for(let k=it.length-1;k>=0;k--)if(!it[k]||it[k].count<=0)it.splice(k,1);
+ sfx('craft');toast('🍖 Готово: жареное мясо ×'+n+' (сгорело дров: '+burn+')',2200);return true}
 
 // ---------- лут как в Rust/Oxide: окно контейнера, предметы достаются по одному ----------
 let _lootTok=0;
@@ -2241,12 +2275,12 @@ function lootUI(cfg){
    +(searching?`<div style="height:6px;background:#1c2a20;border:1px solid #65775f;margin:4px 0"><div style="height:100%;width:${Math.round(Math.min(rv,tot)/tot*100)}%;background:#7f965d"></div></div><div class="muted">🔍 Обыск… ${Math.min(rv,tot)}/${tot}</div>`:'')
    +`<div class="grid" style="grid-template-columns:repeat(4,1fr)">${cells}</div>`
    +(tot?`<button class="menuBtn" data-all style="margin-top:10px;padding:11px;${searching?'opacity:.5':''}">ВЗЯТЬ ВСЁ</button>`:'<p class="muted" style="text-align:center;margin-top:10px">Пусто</p>')
-   +`<p class="muted">Свободных ячеек в рюкзаке: ${free}</p>`
+   +(cfg.extra?cfg.extra():'')+`<p class="muted">Свободных ячеек в рюкзаке: ${free}</p>`
    +(cfg.put?`<div class="muted" style="margin:12px 0 4px;font-weight:bold;letter-spacing:2px">РЮКЗАК — нажми, чтобы положить</div>`+(inv?`<div class="grid">${inv}</div>`:'<p class="muted">Пусто</p>'):''));
   const pc2=document.querySelector('#panelContent');if(pc2)pc2.scrollTop=st;
   document.querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>{take(+b.dataset.t);render()});
   document.querySelectorAll('[data-p]').forEach(b=>b.onclick=()=>{put(+b.dataset.p);render()});
-  const ab=document.querySelector('[data-all]');if(ab)ab.onclick=()=>{all();render()};
+  const ab=document.querySelector('[data-all]');if(ab)ab.onclick=()=>{all();render()};if(cfg.bind)cfg.bind(render);
  };
  render();
  if(cfg.search&&cnt()>0)tm=setInterval(()=>{
@@ -2297,28 +2331,31 @@ setInterval(()=>{const t=Date.now();for(const c of lootCrates)if(c.respawn&&t>=c
 // ---------- использование (кнопка СОБРАТЬ / E) ----------
 function bUse(){
  const it=slots[selected],id=it&&it.id,now=performance.now();
- if(window.__bSeen&&!bOnline()&&['bplan','door','wardrobe','box','lock'].includes(id)){toast('🌐 Нет связи с сервером — стройка недоступна');return true}
+ if(window.__bSeen&&!bOnline()&&['bplan','door','wardrobe','box','lock','furnace','mallet'].includes(id)){toast('🌐 Нет связи с сервером — стройка недоступна');return true}
  if(id==='bplan'){if(now-bLastUse<250)return true;bLastUse=now;if(bMode==='del')bDemolish();else bPlace(bCompute(bMode));return true}
  if(id==='door'){if(now-bLastUse<250)return true;bLastUse=now;bPlaceDoor();return true}
  if(id==='wardrobe'){if(now-bLastUse<250)return true;bLastUse=now;bPlaceWard();return true}
  if(id==='box'){if(now-bLastUse<250)return true;bLastUse=now;bPlaceBox();return true}
+ if(id==='furnace'){if(now-bLastUse<250)return true;bLastUse=now;bPlaceFurnace();return true}
+ if(id==='mallet'){if(now-bLastUse<250)return true;bLastUse=now;bDemolish();return true}
  if(id==='lock'){if(now-bLastUse<250)return true;bLastUse=now;bUseLock();return true}
  const h=bPickI(3.8);
  if(h){if(now-bLastUse<350)return true;bLastUse=now;if(h.t==='door')bToggleDoor(h.o);else bOpenWard(h.o);return true}
  return false}
 function bPrompt(){
- const id=slots[selected]&&slots[selected].id;if(id==='bplan'||id==='door'||id==='wardrobe'||id==='box'||id==='lock')return'';
+ const id=slots[selected]&&slots[selected].id;if(id==='mallet'){const h=bPick(bPieces(),8);return h?'⚒️ СОБРАТЬ — '+({floor:'снести пол',wall:'снести стену',roof:'снести крышу'}[h.t]||('забрать '+({box:'ящик',furnace:'печку',ward:'шкаф'}[h.o.kind]||'шкаф'))):''}
+ if(id==='bplan'||id==='door'||id==='wardrobe'||id==='box'||id==='lock'||id==='furnace')return'';
  if(!bWalls.size&&!bWard.length)return'';
  const h=bPickI(3.8);if(!h)return'';
  if(h.t==='door'){const d=h.o.door;return d.open?'🚪 СОБРАТЬ — закрыть дверь':(d.locked&&!d.auth?'🔒 СОБРАТЬ — ввести код':'🚪 СОБРАТЬ — открыть дверь')}
- return h.o.locked&&!h.o.auth?'🔒 СОБРАТЬ — ввести код':(h.o.kind==='box'?'📦 СОБРАТЬ — открыть ящик':'🗄 СОБРАТЬ — открыть шкаф')}
+ return h.o.locked&&!h.o.auth?'🔒 СОБРАТЬ — ввести код':(h.o.kind==='box'?'📦 СОБРАТЬ — открыть ящик':h.o.kind==='furnace'?'🔥 СОБРАТЬ — открыть печку':'🗄 СОБРАТЬ — открыть шкаф')}
 
 // ---------- HUD строительства ----------
 const bh=document.createElement('div');bh.id='buildHud';
 bh.style.cssText='position:absolute;left:50%;bottom:76px;transform:translateX(-50%);display:none;flex-wrap:wrap;justify-content:center;gap:5px;max-width:92%;pointer-events:auto;z-index:5';
 document.querySelector('#hud').appendChild(bh);
 function updUseLabel(){const id=slots[selected]&&slots[selected].id;
- const L={bplan:bMode==='del'?'🗑 СНЕСТИ':'🔨 ПОСТРОИТЬ',door:'🚪 ПОСТАВИТЬ',wardrobe:'🗄 ПОСТАВИТЬ',box:'📦 ПОСТАВИТЬ',lock:'🔒 ЗАМОК'}[id];if(L)useBtnEl.textContent=L}
+ const L={bplan:bMode==='del'?'🗑 СНЕСТИ':'🔨 ПОСТРОИТЬ',door:'🚪 ПОСТАВИТЬ',wardrobe:'🗄 ПОСТАВИТЬ',box:'📦 ПОСТАВИТЬ',lock:'🔒 ЗАМОК',furnace:'🔥 ПОСТАВИТЬ',mallet:'⚒️ СНЕСТИ / ЗАБРАТЬ'}[id];if(L)useBtnEl.textContent=L}
 function bInfoText(){
  if(bMode==='del'){const h=bPick(bPieces(),8);return h?'Цель: '+(h.t==='ward'&&h.o.kind==='box'?'ящик':({floor:'пол',wall:'стена',roof:'крыша',ward:'шкаф'})[h.t])+' · вернётся половина':'Наведись на постройку, чтобы снести'}
  const c=BCOST[bMode];return Object.keys(c).map(k=>`<span style="color:${countItem(k)>=c[k]?'#b9e29a':'#e59a8a'}">${itemDefs[k].icon} ${countItem(k)}/${c[k]}</span>`).join(' ')}
@@ -2326,7 +2363,7 @@ function bHudRender(){
  const held=slots[selected]&&slots[selected].id;
  if(!started||held!=='bplan'){bh.style.display='none';return}
  bh.style.display='flex';
- bh.innerHTML=['floor','wall','doorway','roof','del'].map(m=>`<button data-bm="${m}" style="background:${bMode===m?'#596b45':'#152219df'};border:${bMode===m?'2px solid #f1df79':'1px solid #a1ad98'};color:#fff;padding:7px 9px;font-size:11px;border-radius:5px">${BICON[m]} ${BNAME[m]}</button>`).join('')
+ bh.innerHTML=['floor','wall','doorway','roof'].map(m=>`<button data-bm="${m}" style="background:${bMode===m?'#596b45':'#152219df'};border:${bMode===m?'2px solid #f1df79':'1px solid #a1ad98'};color:#fff;padding:7px 9px;font-size:11px;border-radius:5px">${BICON[m]} ${BNAME[m]}</button>`).join('')
   +`<div id="bInfo" style="width:100%;text-align:center;font-size:11px;background:#101a15d9;padding:4px;border:1px solid #839078">${bInfoText()}</div>`;
  bh.querySelectorAll('[data-bm]').forEach(b=>b.onclick=()=>{bMode=b.dataset.bm;bHudRender();updUseLabel()})}
 function bOnSelect(){_bHeldPrev=undefined;updUseLabel();bHudRender()}
@@ -2344,6 +2381,7 @@ function buildTick(dt){
   bGhostMat.color.setHex(r.ok?0x66ff66:0xff6666)}
  else if(held==='wardrobe'){const r=bWardTarget();gh=bGhost('ward');gh.position.set(r.x,r.y,r.z);gh.rotation.y=r.yaw;bGhostMat.color.setHex(r.ok?0x66ff66:0xff6666)}
  else if(held==='box'){const r=bWardTarget('box');gh=bGhost('box');gh.position.set(r.x,r.y,r.z);gh.rotation.y=r.yaw;bGhostMat.color.setHex(r.ok?0x66ff66:0xff6666)}
+ else if(held==='furnace'){const r=bWardTarget('furnace');gh=bGhost('furnace');gh.position.set(r.x,r.y,r.z);gh.rotation.y=r.yaw;bGhostMat.color.setHex(r.ok?0x66ff66:0xff6666)}
  else if(held==='door'){const h=bPick(bDoorways(),7);if(h){gh=bGhost('door');gh.position.set(h.w.cx,h.w.base,h.w.cz);gh.rotation.y=h.w.o===1?Math.PI/2:0;bGhostMat.color.setHex(0x66ff66)}}
  for(const k in bGhosts)bGhosts[k].visible=bGhosts[k]===gh;
  if(held==='bplan'){_bInfoT-=dt;if(_bInfoT<=0){_bInfoT=.3;const el=document.querySelector('#bInfo');if(el)el.innerHTML=bInfoText()}}}
@@ -2354,7 +2392,7 @@ function bSave(){
   f:[...bFloors.values()].map(f=>[f.i,f.j,+f.top.toFixed(3),+f.bot.toFixed(3)]),
   w:[...bWalls.values()].map(w=>[w.o,w.i,w.j,w.kind,+w.base.toFixed(3),w.door?{open:w.door.open?1:0,locked:w.door.locked?1:0,code:w.door.code,auth:w.door.auth?1:0}:0]),
   r:[...bRoofs.values()].map(r=>[r.i,r.j,+r.y.toFixed(3)]),
-  k:bWard.map(a=>[a.x,a.z,a.y,a.yaw,a.items,a.locked?1:0,a.code,a.auth?1:0,a.kind==='box'?'box':0])}))}catch(e){}}
+  k:bWard.map(a=>[a.x,a.z,a.y,a.yaw,a.items,a.locked?1:0,a.code,a.auth?1:0,a.kind==='ward'?0:a.kind])}))}catch(e){}}
 function bLoad(){
  let d=null;try{d=JSON.parse(localStorage.getItem(BKEY)||'null')}catch(e){}
  if(!d)return;
@@ -2397,6 +2435,8 @@ mkHeld('bplan',g=>{const m=new THREE.Group();m.rotation.z=-.22;g.add(m);
 mkHeld('door',g=>{hB(g,.34,.58,.05,0x7a5532,0,.12,0);hB(g,.04,.04,.07,IRON,.11,.1,0,0,0,0,.4,.7)});
 mkHeld('lock',g=>{hB(g,.16,.13,.07,IRON,0,.08,0,0,0,0,.35,.8);hC(g,.045,.045,.1,IRON,0,.19,0,Math.PI/2,0,0,.35,.8)});
 mkHeld('box',g=>{hB(g,.3,.24,.3,0x6a4a2c,0,.12,0);hB(g,.32,.04,.32,DWOOD,0,.25,0);hB(g,.32,.03,.32,DWOOD,0,.02,0)});
+mkHeld('furnace',g=>{hB(g,.3,.32,.3,0x7d807c,0,.12,0);hB(g,.14,.1,.02,0xff8a2a,0,.1,.16)});
+mkHeld('mallet',g=>tool(g,.62,(m,t)=>{hB(m,.26,.16,.16,0x6a4a2c,0,t,0,0,0,0,.8,0);hB(m,.03,.18,.18,IRON,.14,t,0,0,0,0,.4,.7);hB(m,.03,.18,.18,IRON,-.14,t,0,0,0,0,.4,.7)}));
 mkHeld('wardrobe',g=>{hB(g,.3,.5,.2,0x6a4a2c,0,.12,0);hB(g,.012,.46,.21,DWOOD,0,.12,0)});
 
 // ================== ОБЩЕЕ ОБНОВЛЕНИЕ МИРА ==================

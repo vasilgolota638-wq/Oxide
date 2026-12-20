@@ -33,7 +33,7 @@
 // Подключение в server.js, СРАЗУ после создания io:   require('./buildings')(io);
 // Хранит постройки в buildings.json (рядом с файлом или BUILD_FILE=/путь/файл.json).
 const FILE = process.env.BUILD_FILE || path.join(ROOT, 'buildings.json');
-const BS = 3, T = 0.1, MAX_PER_UID = 2500, WARD_CAP = { box: 8, ward: 12 };
+const BS = 3, T = 0.1, MAX_PER_UID = 2500, WARD_CAP = { box: 8, ward: 12, furnace: 6 };
 
 let S = { floors: {}, walls: {}, roofs: {}, wards: {}, next: 1, imported: {} };
 try { S = Object.assign(S, JSON.parse(fs.readFileSync(FILE, 'utf8'))); } catch (e) {}
@@ -146,7 +146,7 @@ function act(sock, m) {
         const k = r[0] + ',' + r[1]; if (!S.roofs[k]) S.roofs[k] = { i: r[0], j: r[1], y: r[2], own: uid };
       }
       for (const a of (d.k || [])) if (Array.isArray(a) && num(a[0]) && num(a[1]) && num(a[2]) && num(a[3]) && room()) {
-        const kind = a[8] === 'box' ? 'box' : 'ward', lk = !!a[5] && /^\d{4}$/.test(String(a[6]));
+        const kind = (a[8] === 'box' || a[8] === 'furnace') ? a[8] : 'ward', lk = !!a[5] && /^\d{4}$/.test(String(a[6]));
         const id = String(S.next++);
         S.wards[id] = { id, x: a[0], z: a[1], y: a[2], yaw: a[3], kind, own: uid, items: cleanItems(a[4], WARD_CAP[kind]), locked: lk, code: lk ? String(a[6]) : '', auth: lk ? [uid] : [] };
       }
@@ -177,7 +177,7 @@ function act(sock, m) {
       S.roofs[k] = { i: m.i, j: m.j, y: m.y, own: uid }; changed(); return { ok: true };
     }
     case 'ward': {
-      const kind = m.kind === 'box' ? 'box' : 'ward';
+      const kind = (m.kind === 'box' || m.kind === 'furnace') ? m.kind : 'ward';
       if (!num(m.x) || !num(m.z) || !num(m.y) || !num(m.yaw)) return no('Ошибка');
       if (!near(sock, m.x, m.z, 12)) return no('Слишком далеко');
       for (const a of Object.values(S.wards)) if (Math.abs(a.x - m.x) < .9 && Math.abs(a.z - m.z) < .9) return no('Здесь занято');
