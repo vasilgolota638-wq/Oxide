@@ -2547,6 +2547,157 @@ mkHeld('furnace',g=>{hB(g,.3,.32,.3,0x7d807c,0,.12,0);hB(g,.14,.1,.02,0xff8a2a,0
 mkHeld('mallet',g=>tool(g,.62,(m,t)=>{hB(m,.26,.16,.16,0x6a4a2c,0,t,0,0,0,0,.8,0);hB(m,.03,.18,.18,IRON,.14,t,0,0,0,0,.4,.7);hB(m,.03,.18,.18,IRON,-.14,t,0,0,0,0,.4,.7)}));
 mkHeld('wardrobe',g=>{hB(g,.3,.5,.2,0x6a4a2c,0,.12,0);hB(g,.012,.46,.21,DWOOD,0,.12,0)});
 
+// ================== РЕАЛИСТИЧНЫЕ МОДЕЛИ В РУКАХ (оружие, инструменты, перчатки) ==================
+{
+const SM=(o)=>new THREE.MeshStandardMaterial(o);
+const steel=SM({color:0x8d949b,roughness:.28,metalness:.75}),blued=SM({color:0x2c3036,roughness:.35,metalness:.7}),darkM=SM({color:0x181a1d,roughness:.6,metalness:.4}),
+ brass=SM({color:0xc9a24a,roughness:.3,metalness:.8}),polymer=SM({color:0x1f2124,roughness:.8,metalness:.05}),
+ gWood=SM({map:woodTex,color:0xc89a62,roughness:.6}),gWoodD=SM({map:woodTex,color:0x8a5a34,roughness:.65}),
+ rope=SM({map:ropeTex,roughness:1}),leather=SM({color:0x4a3322,roughness:.9}),rustM=SM({map:stoneAxeMat.map,color:0x9a7a62,roughness:.7,metalness:.4}),
+ glove=SM({color:0x2f3328,roughness:.95}),sleeve=SM({color:0x56613f,roughness:1}),red=SM({color:0xb02a1a,roughness:.5}),olive=SM({color:0x4b5320,roughness:.55,metalness:.4});
+const b=(g,w,h,d,m,x,y,z,rx=0,ry=0,rz=0)=>{const o=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),m);o.position.set(x,y,z);o.rotation.set(rx,ry,rz);g.add(o);return o};
+const c=(g,rt,rb,h,m,x,y,z,rx=0,ry=0,rz=0,sg=14)=>{const o=new THREE.Mesh(new THREE.CylinderGeometry(rt,rb,h,sg),m);o.position.set(x,y,z);o.rotation.set(rx,ry,rz);g.add(o);return o};
+const cone=(g,r,h,m,x,y,z,rx=0,ry=0,rz=0)=>{const o=new THREE.Mesh(new THREE.ConeGeometry(r,h,10),m);o.position.set(x,y,z);o.rotation.set(rx,ry,rz);g.add(o);return o};
+const ex=(g,pts,d,m,x,y,z,rx=0,ry=0,rz=0,bev=.006)=>{const s=new THREE.Shape();pts.forEach((p,i)=>i?s.lineTo(p[0],p[1]):s.moveTo(p[0],p[1]));s.closePath();
+ const ge=new THREE.ExtrudeGeometry(s,{depth:d,bevelEnabled:true,bevelSize:bev,bevelThickness:bev,bevelSegments:1});ge.translate(0,0,-d/2);
+ const o=new THREE.Mesh(ge,m);o.position.set(x,y,z);o.rotation.set(rx,ry,rz);g.add(o);return o};
+const tor=(g,R,r,m,x,y,z,rx=0,ry=0,rz=0,arc=Math.PI*2)=>{const o=new THREE.Mesh(new THREE.TorusGeometry(R,r,8,20,arc),m);o.position.set(x,y,z);o.rotation.set(rx,ry,rz);g.add(o);return o};
+// рука в перчатке + рукав предплечья (rot задаёт направление предплечья)
+function hand(g,x,y,z,rx=0,ry=0,rz=0,fist=true){
+ const h=new THREE.Group();h.position.set(x,y,z);h.rotation.set(rx,ry,rz);g.add(h);
+ b(h,.085,.075,.1,glove,0,0,0);
+ for(let i=0;i<4;i++)c(h,.014,.014,.085,glove,-.03+i*.02,.015,-.065,Math.PI/2,0,0,8);
+ b(h,.02,.05,.05,glove,.05,-.005,-.02,0,0,-.3);
+ c(h,.04,.05,.55,sleeve,0,-.02,.33,Math.PI/2,0,0,10);
+ c(h,.047,.047,.03,darkM,0,-.015,.06,Math.PI/2,0,0,10);
+ return h}
+const remake=(id,fn,ranged,mz)=>{const o=heldGroups[id];if(o&&o!==heldAxe)camera.remove(o);mkHeld(id,fn,ranged,mz)};
+// инструмент: резная рукоять с текстурой дерева, обмотка, рука
+function tool2(g,L,fn,knob){
+ const m=new THREE.Group();m.rotation.z=-.22;m.position.y=-.02;g.add(m);
+ c(m,.034,.05,L,SM({map:woodTex,color:0xd0a070,roughness:.8}),0,0,0,0,0,0,12);
+ c(m,.058,.058,.05,rope,0,-L/2+.03,0);if(knob!==false)c(m,.06,.052,.045,gWoodD,0,-L/2-.005,0);
+ for(let i=0;i<5;i++)c(m,.054,.054,.018,rope,0,-L/2+.1+i*.032,0,0,0,0,12);
+ hand(m,0,-L*.22,.0,-.2,0,0);
+ fn(m,L/2);return m}
+const bind=(m,y,r=.05,n=3)=>{for(let i=0;i<n;i++)c(m,r,r,.016,rope,0,y-i*.02,0,0,0,0,12)};
+
+// ---- Кирки ----
+function pickModel(headMat,bandMat){return g=>tool2(g,.8,(m,t)=>{
+ b(m,.12,.14,.1,blued,0,t,0);
+ ex(m,[[-.05,.04],[-.25,.03],[-.42,-.06],[-.46,-.04],[-.28,-.0],[-.05,-.04]],.06,headMat,0,t+.0,0,0,0,0,.004);
+ ex(m,[[.05,.04],[.25,.03],[.42,-.06],[.46,-.04],[.28,0],[.05,-.04]],.06,headMat,0,t,0,0,0,0,.004);
+ for(const s of[-1,1])cone(m,.03,.1,headMat,s*.47,t-.04,0,0,0,s*(-Math.PI/2));
+ bind(m,t-.07,.058,3);b(m,.14,.025,.12,bandMat,0,t+.075,0)})}
+remake('wpick',pickModel(gWood,gWoodD));
+remake('spick',pickModel(SM({map:stoneAxeMat.map,color:0xb8bbbd,roughness:.9,flatShading:true}),leather));
+remake('ipick',pickModel(steel,blued));
+// ---- Железный топор ----
+remake('iaxe',g=>tool2(g,.8,(m,t)=>{
+ b(m,.14,.24,.12,blued,0,t-.02,0);
+ ex(m,[[-.07,.14],[-.2,.2],[-.36,.2],[-.43,.08],[-.43,-.08],[-.36,-.2],[-.2,-.2],[-.07,-.14]],.055,steel,0,t-.02,0,0,0,0,.006);
+ ex(m,[[-.38,.17],[-.47,.0],[-.38,-.17],[-.42,-.0]],.065,SM({color:0xe8eef2,roughness:.15,metalness:.9}),0,t-.02,0,0,0,0,.004);
+ b(m,.06,.16,.07,blued,.085,t-.02,0);bind(m,t-.14,.056,3)}));
+// ---- Копьё ----
+remake('spear',g=>tool2(g,1.25,(m,t)=>{
+ c(m,.03,.03,.06,steel,0,t+.03,0);
+ ex(m,[[0,.34],[.055,.12],[.04,-.02],[-.04,-.02],[-.055,.12]],.022,steel,0,t+.02,0,0,0,0,.004);
+ b(m,.012,.3,.03,blued,0,t+.17,0);
+ for(let i=0;i<4;i++)c(m,.04,.04,.014,rope,0,t-.02-i*.02,0,0,0,0,10);
+ c(m,.03,.03,.03,red,0,t-.12,0)},false));
+// ---- Мачете ----
+remake('machete',g=>tool2(g,.3,(m,t)=>{
+ b(m,.13,.035,.075,darkM,0,t+.01,0);
+ b(m,.052,.2,.07,SM({color:0x1b1d20,roughness:.85}),0,t-.1,0);
+ for(let i=0;i<3;i++)c(m,.008,.008,.08,brass,0,t-.06-i*.06,0,Math.PI/2,0,0,8);
+ ex(m,[[-.04,.0],[.04,0],[.045,.52],[.0,.62],[-.035,.55]],.014,SM({color:0xcfd5da,roughness:.18,metalness:.9}),0,t+.03,0,0,0,0,.003);
+ b(m,.006,.48,.017,SM({color:0xffffff,roughness:.1,metalness:.9}),.0,t+.33,0)},false));
+// ---- Кувалда ----
+remake('hammer',g=>tool2(g,.8,(m,t)=>{
+ b(m,.34,.2,.2,blued,0,t,0);
+ b(m,.05,.22,.22,steel,.19,t,0);b(m,.05,.22,.22,steel,-.19,t,0);
+ b(m,.34,.04,.2,steel,0,t+.11,0);bind(m,t-.12,.06,3)}));
+// ---- Киянка ----
+remake('mallet',g=>tool2(g,.62,(m,t)=>{
+ c(m,.11,.11,.3,gWood,0,t,0,0,0,Math.PI/2,16);
+ for(const s of[-1,1])c(m,.115,.115,.03,steel,s*.13,t,0,0,0,Math.PI/2,16);
+ c(m,.048,.048,.04,blued,0,t-.1,0)}));
+
+// ---- Пистолет ----
+remake('pistol',g=>{
+ b(g,.055,.065,.31,blued,0,.055,-.1);b(g,.052,.012,.29,steel,0,.092,-.1);
+ for(let i=0;i<6;i++)b(g,.058,.05,.006,darkM,0,.058,-.01+i*.014);
+ c(g,.013,.013,.1,steel,0,.07,-.33,Math.PI/2,0,0,10);
+ b(g,.056,.07,.18,SM({color:0x363b41,roughness:.4,metalness:.6}),0,.0,-.1);
+ b(g,.052,.15,.075,polymer,0,-.1,.03,.22);
+ for(let i=0;i<5;i++)b(g,.056,.004,.07,darkM,0,-.06-i*.022,.012+i*.003,.22);
+ tor(g,.032,.005,blued,0,-.04,-.09,0,Math.PI/2,0,Math.PI);
+ b(g,.008,.03,.008,steel,0,-.04,-.075);
+ b(g,.012,.016,.012,darkM,0,.1,-.27);b(g,.02,.018,.012,darkM,0,.1,-.02);
+ b(g,.01,.02,.012,steel,0,.1,.0);
+ hand(g,0,-.12,.06,-.2,0,0)},true,[0,.08,-.4]);
+// ---- Дробовик (помповый) ----
+remake('shotgun',g=>{
+ c(g,.022,.022,.9,blued,0,.055,-.5,Math.PI/2,0,0,12);
+ c(g,.018,.018,.7,steel,0,.0,-.45,Math.PI/2,0,0,12);
+ c(g,.025,.025,.025,steel,0,.055,-.96,Math.PI/2,0,0,12);b(g,.01,.012,.012,brass,0,.083,-.95);
+ b(g,.08,.11,.3,blued,0,.02,-.08);b(g,.012,.025,.14,darkM,.042,.04,-.08);
+ b(g,.082,.03,.3,steel,0,.075,-.08);
+ b(g,.075,.07,.24,gWoodD,0,-.015,-.4);for(let i=0;i<5;i++)b(g,.078,.075,.006,darkM,0,-.015,-.31-i*.04);
+ ex(g,[[0,.07],[.0,-.1],[.3,-.2],[.32,-.02],[.06,.07]],.065,gWood,0,0,0,0,Math.PI/2,0,.006).position.set(0,.0,.1);
+ hand(g,0,-.07,-.4,-.12,0,0);hand(g,0,-.12,.03,-.15,0,0)},true,[0,.06,-.93]);
+// ---- Штурмовая винтовка ----
+remake('rifle',g=>{
+ b(g,.07,.09,.5,blued,0,.0,-.2);b(g,.05,.02,.5,steel,0,.055,-.2);
+ c(g,.016,.016,.55,blued,0,.03,-.72,Math.PI/2,0,0,12);
+ c(g,.022,.02,.07,steel,0,.03,-.99,Math.PI/2,0,0,10);
+ c(g,.014,.014,.42,steel,0,.075,-.62,Math.PI/2,0,0,10);
+ b(g,.075,.07,.32,gWood,0,-.005,-.57);b(g,.065,.04,.28,gWoodD,0,.06,-.57);
+ for(let i=0;i<5;i++)b(g,.078,.01,.016,darkM,0,-.04,-.46-i*.05);
+ const mag=b(g,.05,.24,.07,SM({color:0x3a3d40,roughness:.4,metalness:.7}),0,-.15,-.2,.3);
+ for(let i=0;i<4;i++)b(g,.052,.005,.07,darkM,0,-.08-i*.045,-.21+i*.012,.3);
+ b(g,.05,.12,.055,gWoodD,0,-.1,.03,.35);
+ ex(g,[[0,.06],[0,-.09],[.36,-.16],[.38,.04],[.05,.06]],.06,gWood,0,0,0,0,Math.PI/2,0,.006).position.set(0,-.005,.12);
+ b(g,.012,.07,.012,steel,0,.1,-.98);b(g,.02,.03,.014,darkM,0,.085,-.0);
+ b(g,.016,.01,.06,brass,.04,.02,-.18);
+ hand(g,0,-.1,.03,-.18,0,0);hand(g,0,-.04,-.57,-.1,0,0)},true,[0,.03,-.95]);
+// ---- Ракетница ----
+remake('rlauncher',g=>{
+ c(g,.05,.05,1.0,olive,0,.02,-.35,Math.PI/2,0,0,16);
+ c(g,.078,.045,.16,darkM,0,.02,.2,Math.PI/2,0,0,16);
+ c(g,.064,.064,.07,steel,0,.02,-.84,Math.PI/2,0,0,16);
+ c(g,.062,.062,.34,gWoodD,0,.02,-.12,Math.PI/2,0,0,14);
+ c(g,.04,.04,.2,SM({color:0x8a8a76,roughness:.4,metalness:.6}),0,.02,-.98,Math.PI/2,0,0,12);
+ c(g,.042,.042,.03,red,0,.02,-.88,Math.PI/2,0,0,12);
+ cone(g,.04,.2,SM({color:0xa8a894,roughness:.35,metalness:.7}),0,.02,-1.2,-Math.PI/2);
+ b(g,.02,.02,.55,blued,0,.085,-.3);b(g,.03,.07,.12,darkM,0,.12,-.25);c(g,.025,.025,.1,steel,0,.12,-.42,Math.PI/2,0,0,10);
+ b(g,.05,.15,.06,polymer,0,-.1,-.02,.28);b(g,.04,.11,.05,polymer,0,-.1,-.46,-.12);
+ hand(g,0,-.16,-.01,-.2,0,0);hand(g,0,-.16,-.46,-.1,0,0)},true,[0,.02,-1.25]);
+// ---- Лук ----
+remake('bow',g=>{
+ const limb=new THREE.Mesh(new THREE.TorusGeometry(.44,.017,8,28,Math.PI*.85),gWoodD);limb.rotation.set(0,Math.PI/2,-Math.PI/2-Math.PI*.425);g.add(limb);
+ c(g,.003,.003,.84,SM({color:0xe8e2cf,roughness:.7}),0,0,.14,0,0,0,5);
+ c(g,.026,.026,.13,leather,0,0,0,0,0,0,10);
+ for(const s of[-1,1])b(g,.03,.02,.04,darkM,0,s*.42,.14);
+ c(g,.005,.005,.6,gWood,0,0,-.28,Math.PI/2,0,0,6);cone(g,.014,.07,steel,0,0,-.62,-Math.PI/2);
+ for(const s of[-1,1])b(g,.003,.035,.09,SM({color:0xd24a3a,roughness:.8}),0,s*0,.01+s*.0,0,0,0);
+ b(g,.05,.012,.06,brass,0,0,.1);
+ hand(g,0,-.04,.03,-.3,0,0)},true,[0,0,-.5]);
+
+// ---- Предметы-постройки в руках ----
+remake('bplan',g=>{const m=new THREE.Group();m.rotation.z=-.22;g.add(m);
+ b(m,.5,.36,.025,SM({color:0x2a5f9e,roughness:.8}),0,.1,0);b(m,.54,.04,.05,gWoodD,0,.3,0);b(m,.54,.04,.05,gWoodD,0,-.1,0);
+ for(let i=0;i<4;i++)b(m,.36-i*.04,.01,.004,SM({color:0xe8f0ff}),0,.24-i*.05,.016);
+ tor(m,.05,.008,steel,.15,.2,.016);hand(m,0,-.12,.0,-.2,0,0)});
+remake('door',g=>{b(g,.34,.58,.05,gWood,0,.12,0);b(g,.3,.02,.06,gWoodD,0,.24,0);b(g,.3,.02,.06,gWoodD,0,0,0);c(g,.018,.018,.05,steel,.11,.1,.03,Math.PI/2);hand(g,0,-.25,.1,-.2,0,0)});
+remake('lock',g=>{b(g,.16,.13,.07,SM({color:0xb9c0c7,roughness:.25,metalness:.85}),0,.08,0);tor(g,.05,.012,steel,0,.17,0,0,0,0,Math.PI);b(g,.04,.05,.01,darkM,0,.08,.04);hand(g,0,-.1,.0,-.25,0,0)});
+remake('box',g=>{b(g,.3,.24,.3,gWoodD,0,.12,0);b(g,.32,.04,.32,darkM,0,.25,0);b(g,.32,.03,.32,darkM,0,.02,0);b(g,.05,.05,.01,steel,0,.18,.16);hand(g,0,-.1,.1,-.25,0,0)});
+remake('furnace',g=>{b(g,.3,.32,.3,SM({color:0x7d807c,roughness:.95}),0,.12,0);b(g,.14,.1,.02,SM({color:0xff8a2a}),0,.1,.16);b(g,.08,.2,.08,SM({color:0x6a6c68}),.08,.36,-.06);hand(g,0,-.1,.1,-.25,0,0)});
+remake('wardrobe',g=>{b(g,.3,.5,.2,gWood,0,.12,0);b(g,.012,.46,.21,gWoodD,0,.12,0);b(g,.02,.06,.02,steel,-.03,.12,.11);b(g,.02,.06,.02,steel,.03,.12,.11);hand(g,0,-.2,.1,-.25,0,0)});
+try{selectSlot(selected,true)}catch(e){}
+}
+
+
 // ================== ОБЩЕЕ ОБНОВЛЕНИЕ МИРА ==================
 let _lbT=0;
 function updWorld(dt,now){
