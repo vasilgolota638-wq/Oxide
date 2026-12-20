@@ -1983,8 +1983,8 @@ function bRoofSupport(i,j){
  const f=bFloors.get(i+','+j);if(!f)return null;
  let sup=cellEdges(i,j).some(k=>bWalls.has(k));
  if(!sup)for(const[a,b]of[[1,0],[-1,0],[0,1],[0,-1]])if(bRoofs.has((i+a)+','+(j+b)))sup=true;
- // Высота всегда от пола своей клетки: стены этой клетки стоят не ниже пола, так что крыша не повисает над ними.
- return sup?f.top+BWH:null}
+ // y — основание модели крыши (она сама поднята на BWH внутри mkRoof), т.е. пол своей клетки.
+ return sup?f.top:null}
 // ---------- проверка места для постройки ----------
 function bCompute(mode){
  const r={type:mode,ok:false,msg:''};
@@ -2014,10 +2014,10 @@ function bCompute(mode){
   const p=bAimGround(9),ai=Math.round(p.x/BS),aj=Math.round(p.z/BS);
   // Кандидаты: клетки с полом, без крыши, у которых есть стена по краю или соседняя крыша.
   const cand=[];
-  for(const f of bFloors.values()){if(bRoofs.has(f.i+','+f.j))continue;const y=bRoofSupport(f.i,f.j);if(y!==null)cand.push({i:f.i,j:f.j,x:f.i*BS,z:f.j*BS,y,r:2.3})}
-  let h=bPick(cand,10);
+  for(const f of bFloors.values()){if(bRoofs.has(f.i+','+f.j))continue;const y=bRoofSupport(f.i,f.j);if(y!==null)cand.push({i:f.i,j:f.j,x:f.i*BS,z:f.j*BS,y,py:y+BWH,r:2.3})}
+  let h=bPick(cand.map(c=>({...c,y:c.py})),10);
   if(!h){let bd=4.5;for(const c of cand){const d=Math.hypot(c.x-p.x,c.z-p.z);if(d<bd){bd=d;h=c}}}
-  if(h){Object.assign(r,{i:h.i,j:h.j,x:h.x,z:h.z,y:h.y,ok:true});return r}
+  if(h){Object.assign(r,{i:h.i,j:h.j,x:h.x,z:h.z,y:h.py-BWH,ok:true});return r}
   Object.assign(r,{i:ai,j:aj,x:ai*BS,z:aj*BS});
   if(!bFloors.has(ai+','+aj))r.msg='Крышу можно ставить только над полом';
   else if(bRoofs.has(ai+','+aj))r.msg='Здесь уже есть крыша';
@@ -2051,7 +2051,7 @@ function bInteractables(){const a=[];for(const w of bWalls.values())if(w.door)a.
 function bPieces(){const a=[];
  for(const f of bFloors.values())a.push({t:'floor',o:f,x:f.i*BS,y:f.top,z:f.j*BS,r:1.3});
  for(const w of bWalls.values())a.push({t:'wall',o:w,x:w.cx,y:w.base+1.35,z:w.cz,r:1.3});
- for(const r of bRoofs.values())a.push({t:'roof',o:r,x:r.i*BS,y:r.y+.1,z:r.j*BS,r:1.3});
+ for(const r of bRoofs.values())a.push({t:'roof',o:r,x:r.i*BS,y:r.y+BWH+.1,z:r.j*BS,r:1.3});
  for(const w of bWard)a.push({t:'ward',o:w,x:w.x,y:w.y+1,z:w.z,r:.8});return a}
 
 // ---------- действия ----------
@@ -2187,7 +2187,7 @@ function buildTick(dt){
   const r=bCompute(bMode);
   if(r.type==='floor'){gh=bGhost('floor');gh.position.set(r.x,(r.ok?r.top:bGroundY(r.x,r.z)+.12)-.12,r.z);gh.rotation.y=0}
   else if(r.type==='wall'||r.type==='doorway'){gh=bGhost(r.type);gh.position.set(r.cx,r.ok?r.base:bGroundY(r.cx,r.cz),r.cz);gh.rotation.y=r.o===1?Math.PI/2:0}
-  else if(r.type==='roof'){gh=bGhost('roof');const f=bFloors.get(r.i+','+r.j);gh.position.set(r.x,r.ok?r.y:(f?f.top+BWH:bGroundY(r.x,r.z)+BWH),r.z);gh.rotation.y=0}
+  else if(r.type==='roof'){gh=bGhost('roof');const f=bFloors.get(r.i+','+r.j);gh.position.set(r.x,r.ok?r.y:(f?f.top:bGroundY(r.x,r.z)),r.z);gh.rotation.y=0}
   bGhostMat.color.setHex(r.ok?0x66ff66:0xff6666)}
  else if(held==='wardrobe'){const r=bWardTarget();gh=bGhost('ward');gh.position.set(r.x,r.y,r.z);gh.rotation.y=r.yaw;bGhostMat.color.setHex(r.ok?0x66ff66:0xff6666)}
  else if(held==='door'){const h=bPick(bDoorways(),7);if(h){gh=bGhost('door');gh.position.set(h.w.cx,h.w.base,h.w.cz);gh.rotation.y=h.w.o===1?Math.PI/2:0;bGhostMat.color.setHex(0x66ff66)}}
@@ -2207,7 +2207,7 @@ function bLoad(){
  try{
   for(const f of d.f||[])bAddFloor(f[0],f[1],f[2],f[3]);
   for(const w of d.w||[])bAddWall(w[0],w[1],w[2],w[3],w[4],w[5]||null);
-  for(const r of d.r||[]){const f=bFloors.get(r[0]+','+r[1]);bAddRoof(r[0],r[1],f?f.top+BWH:r[2])}
+  for(const r of d.r||[]){const f=bFloors.get(r[0]+','+r[1]);bAddRoof(r[0],r[1],f?f.top:r[2]-BWH)}
   for(const k of d.k||[])bAddWard(k[0],k[1],k[2],k[3],(k[4]||[]).filter(s=>s&&itemDefs[s.id]&&s.count>0),{locked:k[5],code:k[6],auth:k[7]});
   shadowDirty=true}catch(e){console.warn('build load',e)}}
 bLoad();
