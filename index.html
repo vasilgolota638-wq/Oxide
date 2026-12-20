@@ -1281,7 +1281,7 @@ function canStandAt(x,z){
  const k=gkey(Math.floor(x/GRID),Math.floor(z/GRID)),lo=gridObj.get(k);
  if(lo)for(const o of lo){if(!o.alive)continue;const dx=x-o.px,dz=z-o.pz,m=o.pr+.38;if(dx*dx+dz*dz<m*m)return false}
  const lc=gridCol.get(k);
- if(lc)for(const c of lc){if(c.off)continue;if(x>c.x0-.38&&x<c.x1+.38&&z>c.z0-.38&&z<c.z1+.38)return false}
+ if(lc)for(const c of lc){if(c.off)continue;const m=c.bld?.28:.38;if(x>c.x0-m&&x<c.x1+m&&z>c.z0-m&&z<c.z1+m)return false}
  return true;
 }
 function toast(t,ms){const el=document.querySelector('#toast');el.textContent=t;el.style.opacity=1;clearTimeout(toast.timer);toast.timer=setTimeout(()=>el.style.opacity=0,ms||1800)}
@@ -1961,7 +1961,7 @@ function bAddWall(o,i,j,kind,base,ds){
  const[cx,cz]=wallPos(o,i,j),g=mkWall(kind);g.position.set(cx,base,cz);g.rotation.y=o===1?Math.PI/2:0;bGroup.add(g);
  const T=.1,H=base+BWH+.2,cols=[],seg=(a,b)=>{const c=o===0?bCol(cx+a,cx+b,cz-T,cz+T,H):bCol(cx-T,cx+T,cz+a,cz+b,H);cols.push(c);return c};
  let dcol=null;
- if(kind==='wall')seg(-1.5,1.5);else{seg(-1.5,-.75);seg(.75,1.5);dcol=seg(-.75,.75)}
+ if(kind==='wall')seg(-1.5,1.5);else{seg(-1.5,-.75);seg(.75,1.5);dcol=seg(-.75,.75);dcol.off=true}
  const w={o,i,j,kind,base,cx,cz,m:g,cols,dcol,door:null};bWalls.set(k,w);
  if(kind==='doorway'&&ds)bSetDoor(w,ds);
  return w}
@@ -1978,6 +1978,13 @@ function bRemoveFloor(f){bGroup.remove(f.m);bFloors.delete(f.i+','+f.j)}
 function bRemoveRoof(r){bGroup.remove(r.m);bRoofs.delete(r.i+','+r.j)}
 function bRemoveWard(a){a.col.off=true;gDel(a.col);bGroup.remove(a.m);const n=bWard.indexOf(a);if(n>=0)bWard.splice(n,1)}
 
+// Высота крыши в клетке: верх соседней стены, иначе высота соседней крыши (null — опоры нет).
+function bRoofSupport(i,j){
+ let y=null;
+ for(const k of cellEdges(i,j)){const w=bWalls.get(k);if(w){const t=w.base+BWH;y=y===null?t:Math.max(y,t)}}
+ if(y!==null)return y;
+ for(const[a,b]of[[1,0],[-1,0],[0,1],[0,-1]]){const r=bRoofs.get((i+a)+','+(j+b));if(r)return r.y}
+ return null}
 // ---------- проверка места для постройки ----------
 function bCompute(mode){
  const r={type:mode,ok:false,msg:''};
@@ -2004,14 +2011,18 @@ function bCompute(mode){
   if(bPlayerIn(rc[0],rc[1],rc[2],rc[3],.45)){r.msg='Отойди — ты стоишь на месте стены';return r}
   Object.assign(r,{base,ok:true});return r}
  if(mode==='roof'){
-  const p=bAimGround(9),i=Math.round(p.x/BS),j=Math.round(p.z/BS);Object.assign(r,{i,j,x:i*BS,z:j*BS});
-  const f=bFloors.get(i+','+j);
-  if(!f){r.msg='Крышу можно ставить только над полом';return r}
-  if(bRoofs.has(i+','+j)){r.msg='Здесь уже есть крыша';return r}
-  let sup=cellEdges(i,j).some(k=>bWalls.has(k));
-  if(!sup)for(const[a,b]of[[1,0],[-1,0],[0,1],[0,-1]])if(bRoofs.has((i+a)+','+(j+b)))sup=true;
-  if(!sup){r.msg='Крыше нужна стена рядом или соседняя крыша';return r}
-  Object.assign(r,{y:f.top+BWH,ok:true});return r}
+  const p=bAimGround(9),ai=Math.round(p.x/BS),aj=Math.round(p.z/BS);
+  // Кандидаты: клетки с полом, без крыши, у которых есть стена по краю или соседняя крыша.
+  const cand=[];
+  for(const f of bFloors.values()){if(bRoofs.has(f.i+','+f.j))continue;const y=bRoofSupport(f.i,f.j);if(y!==null)cand.push({i:f.i,j:f.j,x:f.i*BS,z:f.j*BS,y,r:2.3})}
+  let h=bPick(cand,10);
+  if(!h){let bd=4.5;for(const c of cand){const d=Math.hypot(c.x-p.x,c.z-p.z);if(d<bd){bd=d;h=c}}}
+  if(h){Object.assign(r,{i:h.i,j:h.j,x:h.x,z:h.z,y:h.y,ok:true});return r}
+  Object.assign(r,{i:ai,j:aj,x:ai*BS,z:aj*BS});
+  if(!bFloors.has(ai+','+aj))r.msg='Крышу можно ставить только над полом';
+  else if(bRoofs.has(ai+','+aj))r.msg='Здесь уже есть крыша';
+  else r.msg='Крыше нужна стена рядом или соседняя крыша';
+  return r}
  return r}
 function bWardTarget(){
  const p=bAimGround(7),x=Math.round(p.x*4)/4,z=Math.round(p.z*4)/4,r={type:'ward',x,z,ok:false,msg:''};
@@ -2265,7 +2276,11 @@ function animate(){requestAnimationFrame(animate);
  animHeld();
  if(started){let f=(keys.w||keys.arrowup||keys.forward?1:0)-(keys.s||keys.arrowdown||keys.back?1:0);let side=(keys.d||keys.arrowright||keys.right?1:0)-(keys.a||keys.arrowleft||keys.left?1:0);const len=Math.hypot(f,side)||1;f/=len;side/=len;const dx=(-Math.sin(player.yaw)*f+Math.cos(player.yaw)*side)*player.speed*dt;const dz=(-Math.cos(player.yaw)*f-Math.sin(player.yaw)*side)*player.speed*dt;
  // Раздельная проверка осей позволяет скользить вдоль деревьев и камней.
- const nx=player.x+dx,nz=player.z+dz;const okP=(x,z)=>window.__ooNoclip?(x*x+z*z<=(ISLAND_RADIUS-2)*(ISLAND_RADIUS-2)):canStandAt(x,z);if(okP(nx,player.z))player.x=nx;if(okP(player.x,nz))player.z=nz;
+ const okP=(x,z)=>window.__ooNoclip?(x*x+z*z<=(ISLAND_RADIUS-2)*(ISLAND_RADIUS-2)):canStandAt(x,z);
+ // Мелкие шаги (<=0.1 м): на любой скорости и при лагах игрок не перепрыгивает тонкую стену.
+ {const n=Math.max(1,Math.ceil(Math.hypot(dx,dz)/.1)),sx=dx/n,sz=dz/n;for(let s=0;s<n;s++){if(okP(player.x+sx,player.z))player.x+=sx;if(okP(player.x,player.z+sz))player.z+=sz}}
+ // Если всё же оказался внутри стены (закрыли дверь на себе, телепорт, лаг) — выталкиваем на ближайшее свободное место.
+ if(!window.__ooNoclip&&!canStandAt(player.x,player.z)){let done=false;for(let r=.1;r<=2.5&&!done;r+=.1)for(let a=0;a<24;a++){const ux=player.x+Math.cos(a*.2618)*r,uz=player.z+Math.sin(a*.2618)*r;if(canStandAt(ux,uz)){player.x=ux;player.z=uz;done=true;break}}}
  updateCamera();}
  menuCam(dt);frameTick(dt);if(started||(menuTick++%2===0))renderer.render(scene,camera)}
 // ================== НАСТРОЙКИ ГРАФИКИ: применение и меню ==================
