@@ -9,14 +9,33 @@
   const ROOT = typeof __dirname !== 'undefined' ? __dirname : process.cwd();
   const PORT = process.env.PORT || 3000;
 
-  // ---------- раздача index.html ----------
+  // ---------- раздача index.html (gzip + ETag: на телефоне грузится в разы быстрее) ----------
+  const zlib = await import('zlib');
+  const INDEX = path.join(ROOT, 'index.html');
+  let _idx = null;   // кэш в памяти: перечитывается и пережимается только если файл изменился
+  function loadIndex(cb) {
+    fs.stat(INDEX, (e, st) => {
+      if (e) return cb(e);
+      if (_idx && _idx.mtime === st.mtimeMs && _idx.size === st.size) return cb(null, _idx);
+      fs.readFile(INDEX, (e2, raw) => {
+        if (e2) return cb(e2);
+        const tag = '"' + st.size.toString(16) + '-' + Math.floor(st.mtimeMs).toString(16);
+        _idx = { mtime: st.mtimeMs, size: st.size, raw, gz: zlib.gzipSync(raw, { level: 9 }), etag: tag + '"', etagGz: tag + '-gz"' };
+        cb(null, _idx);
+      });
+    });
+  }
   const server = http.createServer((req, res) => {
     const url = (req.url || '/').split('?')[0];
     if (url === '/' || url === '/index.html') {
-      fs.readFile(path.join(ROOT, 'index.html'), (err, data) => {
+      loadIndex((err, f) => {
         if (err) { res.writeHead(500); res.end('index.html not found'); return; }
-        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' });
-        res.end(data);
+        const gz = /\bgzip\b/.test(req.headers['accept-encoding'] || '');
+        const etag = gz ? f.etagGz : f.etag;
+        const h = { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache', 'ETag': etag, 'Vary': 'Accept-Encoding' };
+        if (req.headers['if-none-match'] === etag) { res.writeHead(304, h); res.end(); return; }   // файл не менялся — ничего не качаем
+        if (gz) { h['Content-Encoding'] = 'gzip'; res.writeHead(200, h); res.end(f.gz); }
+        else { res.writeHead(200, h); res.end(f.raw); }
       });
     } else if (url === '/health') {
       res.writeHead(200); res.end('ok');

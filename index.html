@@ -216,7 +216,7 @@ const GFX_PRESETS={
 const GFX_PKEYS=['pr','shadow','view','decor','water','fps','aa','mat','sr','aniso','fx','uiblur'];
 const GFX=(()=>{
  const weak=matchMedia('(pointer:coarse)').matches&&((navigator.deviceMemory&&navigator.deviceMemory<=4)||(navigator.hardwareConcurrency&&navigator.hardwareConcurrency<=4));
- const def=weak?'medium':'high';
+ const def=(weak||matchMedia('(pointer:coarse)').matches)?'medium':'high';   // на телефонах по умолчанию «Среднее»; можно поменять в настройках графики
  let g=Object.assign({preset:def,adapt:true,autoq:true,showFps:false},GFX_PRESETS[def]);
  try{const sv=JSON.parse(localStorage.getItem('oo_gfx_v1')||'null');if(sv&&typeof sv==='object'){if(GFX_PRESETS[sv.preset])Object.assign(g,GFX_PRESETS[sv.preset]);Object.assign(g,sv)}}catch(e){}
  const n=(v,a,b,d)=>Number.isFinite(+v)?Math.max(a,Math.min(b,+v)):d;
@@ -417,6 +417,35 @@ function mergeGeo(list){
  out.setAttribute('uv',new THREE.BufferAttribute(U,2));out.setAttribute('color',new THREE.BufferAttribute(Cc,3));return out;
 }
 
+// ---- LOD: упрощение геометрии кластеризацией вершин (для далёких деревьев) ----
+// Вершины в одной ячейке сетки склеиваются в одну; берём самую «внешнюю» вершину, чтобы силуэт кроны не худел.
+function simplifyGeo(g,cell){
+ const P=g.attributes.position,N=g.attributes.normal,U=g.attributes.uv,Cl=g.attributes.color,n=P.count,map=new Map(),cl=[],id=new Uint32Array(n);
+ for(let i=0;i<n;i++){
+  const k=Math.floor(P.getX(i)/cell)+','+Math.floor(P.getY(i)/cell)+','+Math.floor(P.getZ(i)/cell);
+  let c=map.get(k);if(c===undefined){c=cl.length;map.set(k,c);cl.push({nx:0,ny:0,nz:0,r:0,g:0,b:0,m:[]})}
+  const o=cl[c];o.nx+=N.getX(i);o.ny+=N.getY(i);o.nz+=N.getZ(i);if(Cl){o.r+=Cl.getX(i);o.g+=Cl.getY(i);o.b+=Cl.getZ(i)}o.m.push(i);id[i]=c;
+ }
+ const remap=new Int32Array(cl.length).fill(-1),idx=[],rep=[];
+ for(let t=0;t<n;t+=3){
+  const a=id[t],b=id[t+1],c=id[t+2];if(a===b||b===c||a===c)continue;
+  for(const q of[a,b,c]){if(remap[q]<0){remap[q]=rep.length;rep.push(q)}idx.push(remap[q])}
+ }
+ const m=rep.length,pos=new Float32Array(m*3),nor=new Float32Array(m*3),uv=new Float32Array(m*2),col=new Float32Array(m*3);
+ for(let j=0;j<m;j++){
+  const o=cl[rep[j]],L=Math.hypot(o.nx,o.ny,o.nz)||1,ax=o.nx/L,ay=o.ny/L,az=o.nz/L;let best=o.m[0],bd=-1e9;
+  for(const i of o.m){const d=P.getX(i)*ax+P.getY(i)*ay+P.getZ(i)*az;if(d>bd){bd=d;best=i}}
+  pos[j*3]=P.getX(best);pos[j*3+1]=P.getY(best);pos[j*3+2]=P.getZ(best);nor[j*3]=ax;nor[j*3+1]=ay;nor[j*3+2]=az;
+  if(U){uv[j*2]=U.getX(best);uv[j*2+1]=U.getY(best)}
+  const k=1/o.m.length;col[j*3]=o.r*k;col[j*3+1]=o.g*k;col[j*3+2]=o.b*k;
+ }
+ const out=new THREE.BufferGeometry();
+ out.setAttribute('position',new THREE.BufferAttribute(pos,3));out.setAttribute('normal',new THREE.BufferAttribute(nor,3));
+ out.setAttribute('uv',new THREE.BufferAttribute(uv,2));out.setAttribute('color',new THREE.BufferAttribute(col,3));
+ out.setIndex(new THREE.BufferAttribute(m<65536?new Uint16Array(idx):new Uint32Array(idx),1));
+ return out;
+}
+
 // ---- текстуры ----
 const barkTex=NZ.paint(128,256,(u,v)=>{   // кора: узкие длинные вертикальные борозды и грубые волокна
  const gr=NZ.sm(0,.14,Math.abs(NZ.n(u,v,9,1,3,3))),t=NZ.cl(.55+.18*NZ.n(u,v,24,3,3,8)+.2*NZ.n(u,v,64,6,2,12),0,1);
@@ -430,7 +459,8 @@ const frondTex=(()=>{const[c,g]=cv(128,256);g.strokeStyle='#fff';g.lineWidth=3;g
  return tex(c)})();
 const mk=(o)=>new THREE.MeshStandardMaterial(o);
 const barkMat=mk({map:barkTex,bumpMap:barkTex,bumpScale:2,vertexColors:true,roughness:1}),leafMat=mk({map:leafTex,vertexColors:true,roughness:.85}),pineMat=mk({map:needleTex,vertexColors:true,roughness:.9}),
- frondMat=mk({map:frondTex,vertexColors:true,roughness:.8,alphaTest:.45,side:THREE.DoubleSide}),rockMat=mk({map:rockTex,bumpMap:rockTex,bumpScale:2,vertexColors:true,roughness:.95});
+ frondMat=mk({map:frondTex,vertexColors:true,roughness:.8,alphaTest:.45,side:THREE.DoubleSide}),rockMat=mk({map:rockTex,bumpMap:rockTex,bumpScale:2,vertexColors:true,roughness:.95}),
+ barkMatLow=(()=>{const m=barkMat.clone();m.bumpMap=null;return m})();   // кора далёких деревьев: без bump (дешевле)
 
 // ---- листва ----
 function blob(cx,cy,cz,r,ph,lo,hi,fl=.8){
@@ -477,7 +507,7 @@ function oakVariant(ph,hi){
   bl.push(blob(e2[0],e2[1]+.3,e2[2],nrr(.7,.95),ph+k+3,lo,tipCol()));
  }
  const top=tp(1);bl.push(blob(top.x,top.y+.9,top.z,nrr(1.1,1.35),ph+11,lo,tipCol()),blob(top.x+.5,top.y+.3,top.z-.4,.9,ph+12,lo,tipCol()),blob(top.x-.5,top.y+.2,top.z+.5,.9,ph+13,lo,tipCol()));
- return{trunk:mergeGeo(parts),crown:mergeGeo(bl)};
+ return{trunk:mergeGeo(parts),crown:mergeGeo(bl),low:parts[0]};
 }
 function pineVariant(ph){
  const Ht=7.2,parts=[trunk2(Ht,.07,.28,ph,.06,.5,7,8)],tiers=[],lo=C(0x10201a),hi=C(0x3d5a34),T=13;
@@ -494,7 +524,7 @@ function pineVariant(ph){
   }
  }
  const top=new THREE.ConeGeometry(.22,1.2,7,1,true);paint(top,()=>hi.clone());scaleUV(top,1,1);tiers.push(xf(top,0,6.95,0));
- return{trunk:mergeGeo(parts),crown:mergeGeo(tiers)};
+ return{trunk:mergeGeo(parts),crown:mergeGeo(tiers),low:parts[0]};
 }
 function palmVariant(ph){
  const H=6+nr()*1.6,lean=nrr(.9,1.9)*(nr()<.5?-1:1),parts=[trunkGeo(.13,.24,H,8,ph,0,.5)];
@@ -538,13 +568,21 @@ const pebbleVars=[rockGeo(11,.7,.4,1),rockGeo(13,.6,.4,1)];
 // Деревья и камни рисуются инстансингом: ~20 вызовов отрисовки вместо тысяч отдельных мешей.
 // Для остального кода o.mesh остался «прокси» с позицией (коллизии, рубка).
 const _treeInst=new Map(),_rockInst=new Map();
-function _reg(map,geo,mat,rec){let e=map.get(geo);if(!e){e={geo,mat,list:[]};map.set(geo,e)}e.list.push(rec)}
+function _reg(map,geo,mat,rec,lods){let e=map.get(geo);if(!e){e={geo,mat,list:[],lods};map.set(geo,e)}e.list.push(rec)}
+// LOD деревьев: ствол без веток и упрощённая крона. Размер ячейки подобран отдельно для дуба и сосны. Пальмы и так лёгкие.
+const _lodCell={oak:[.8,1.6],pine:[.6,1.3]};
+function _treeLods(v,kind){
+ if(v._lod)return v._lod;
+ if(kind==='palm'||!v.low)return v._lod={trunk:undefined,crown:undefined};
+ const c=_lodCell[kind];
+ return v._lod={trunk:[v.low],crown:[simplifyGeo(v.crown,c[0]),simplifyGeo(v.crown,c[1])]};
+}
 function addTree(x,z,s=1,kind='oak'){
  const v=kind==='pine'?npick(pines):kind==='palm'?npick(palms):npick(oaks);
- const ry=nr()*6.28,y=terrainHeight(x,z)-.06;
+ const ry=nr()*6.28,y=terrainHeight(x,z)-.06,lo=_treeLods(v,kind);
  const o={mesh:{position:new V3(x,y,z)},type:'tree',hp:10,alive:true,radius:(kind==='palm'?.45:.7)*s,s};
- _reg(_treeInst,v.trunk,barkMat,{o,x,y,z,ry,sx:s,sy:s,sz:s});
- _reg(_treeInst,v.crown,kind==='pine'?pineMat:kind==='palm'?frondMat:leafMat,{o,x,y,z,ry,sx:s,sy:s,sz:s});
+ _reg(_treeInst,v.trunk,barkMat,{o,x,y,z,ry,sx:s,sy:s,sz:s},lo.trunk);
+ _reg(_treeInst,v.crown,kind==='pine'?pineMat:kind==='palm'?frondMat:leafMat,{o,x,y,z,ry,sx:s,sy:s,sz:s},lo.crown);
  objects.push(o);
 }
 const ironMat=rockMat.clone(),sulfMat=rockMat.clone();ironMat.color.set(0xc4734a);ironMat.emissive.set(0x2a1005);sulfMat.color.set(0xe8d43a);sulfMat.emissive.set(0x3a3000);
@@ -581,17 +619,22 @@ for(let i=0,NT=Math.round(460*ISLAND_K*ISLAND_K*.75);i<NT;i++){
   placed.push([x,z]);addRock(x,z,.9+orn()*.5,ore);c++}}
 
 // ---- сборка инстансов + отсечение по расстоянию и направлению взгляда ----
-const _instAll=[],_farM=[];let _ipx=1e9,_ipz=1e9,_iyaw=1e9,_imenu=null,_idirty=true;
+const _instAll=[],_farL=[[],[],[]];let _ipx=1e9,_ipz=1e9,_iyaw=1e9,_imenu=null,_idirty=true;
 (function buildInstanced(){
  const q=new THREE.Quaternion(),e=new THREE.Euler(),p=new V3(),sc=new V3();
  for(const map of [_treeInst,_rockInst])for(const en of map.values()){
-  const im=new THREE.InstancedMesh(en.geo,en.mat,en.list.length);
-  im.castShadow=true;im.receiveShadow=true;im.frustumCulled=false;im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  // уровень 0 — полная модель; следующие уровни (если есть) — упрощённые копии для далёких деревьев
+  const ims=[en.geo].concat(en.lods||[]).map((geo,li)=>{
+   const im=new THREE.InstancedMesh(geo,li&&en.mat===barkMat?barkMatLow:en.mat,en.list.length);
+   im.castShadow=true;im.receiveShadow=true;im.frustumCulled=false;im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+   im.count=0;scene.add(im);
+   // в теневом проходе рисуем только деревья/камни рядом с игроком (остальные тени всё равно не видны)
+   im.onBeforeShadow=function(){this._fc=this.count;const n=this.userData.near;if(n!==undefined&&n<this.count)this.count=n};
+   im.onAfterShadow=function(){if(this._fc!==undefined)this.count=this._fc};
+   return im;
+  });
   for(const r of en.list){e.set(0,r.ry,0);q.setFromEuler(e);p.set(r.x,r.y,r.z);sc.set(r.sx,r.sy,r.sz);r.m=new THREE.Matrix4().compose(p,q,sc)}
-  im.count=0;scene.add(im);_instAll.push({im,list:en.list});
-  // в теневом проходе рисуем только деревья/камни рядом с игроком (остальные тени всё равно не видны)
-  im.onBeforeShadow=function(){this._fc=this.count;const n=this.userData.near;if(n!==undefined&&n<this.count)this.count=n};
-  im.onAfterShadow=function(){if(this._fc!==undefined)this.count=this._fc};
+  _instAll.push({ims,list:en.list});
  }
 })();
 function updInst(){
@@ -600,19 +643,23 @@ function updInst(){
  if(!_idirty&&menu===_imenu&&dy<.05&&Math.hypot(fo.x-_ipx,fo.z-_ipz)<5)return;
  _idirty=false;_imenu=menu;_ipx=fo.x;_ipz=fo.z;_iyaw=yaw;
  const R=menu?230:Math.min(scene.fog.far+30,720),R2=R*R,N2=75*75,fx=-Math.sin(yaw),fz=-Math.cos(yaw),CS=.30;
- const SHR=46*GFX.sr*1.42+30,SH2=SHR*SHR;
- for(const {im,list} of _instAll){
-  let k=0;_farM.length=0;
+ const SHR=46*GFX.sr*1.42+30,SH2=SHR*SHR,LD1=48*48,LD2=135*135;   // LD1/LD2 — границы уровней детализации (метры в квадрате)
+ for(const {ims,list} of _instAll){
+  const nl=ims.length,kk=[0,0,0];
+  for(let l=0;l<nl;l++)_farL[l].length=0;
   for(const r of list){
    if(!r.o.alive)continue;
    const dx=r.x-fo.x,dz=r.z-fo.z,d2=dx*dx+dz*dz;
    if(d2>R2)continue;
    if(!menu&&d2>N2&&(dx*fx+dz*fz)<CS*Math.sqrt(d2))continue;
-   if(d2<=SH2)im.setMatrixAt(k++,r.m);else _farM.push(r.m);
+   let l=d2<LD1?0:d2<LD2?1:2;if(l>=nl)l=nl-1;
+   if(d2<=SH2)ims[l].setMatrixAt(kk[l]++,r.m);else _farL[l].push(r.m);
   }
-  im.userData.near=k;
-  for(let i=0;i<_farM.length;i++)im.setMatrixAt(k++,_farM[i]);
-  im.count=k;im.instanceMatrix.needsUpdate=true;
+  for(let l=0;l<nl;l++){
+   const im=ims[l],far=_farL[l];im.userData.near=kk[l];let k=kk[l];
+   for(let i=0;i<far.length;i++)im.setMatrixAt(k++,far[i]);
+   im.count=k;im.instanceMatrix.needsUpdate=true;
+  }
  }
 }
 
