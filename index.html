@@ -502,16 +502,18 @@ function _reg(map,geo,mat,rec){let e=map.get(geo);if(!e){e={geo,mat,list:[]};map
 function addTree(x,z,s=1,kind='oak'){
  const v=kind==='pine'?npick(pines):kind==='palm'?npick(palms):npick(oaks);
  const ry=nr()*6.28,y=terrainHeight(x,z)-.06;
- const o={mesh:{position:new V3(x,y,z)},type:'tree',hp:20,alive:true,radius:(kind==='palm'?.45:.7)*s,s};
+ const o={mesh:{position:new V3(x,y,z)},type:'tree',hp:10,alive:true,radius:(kind==='palm'?.45:.7)*s,s};
  _reg(_treeInst,v.trunk,barkMat,{o,x,y,z,ry,sx:s,sy:s,sz:s});
  _reg(_treeInst,v.crown,kind==='pine'?pineMat:kind==='palm'?frondMat:leafMat,{o,x,y,z,ry,sx:s,sy:s,sz:s});
  objects.push(o);
 }
-function addRock(x,z,s=1){
- const gv=npick(rockVars);
+const ironMat=rockMat.clone(),sulfMat=rockMat.clone();ironMat.color.set(0xc4734a);ironMat.emissive.set(0x2a1005);sulfMat.color.set(0xe8d43a);sulfMat.emissive.set(0x3a3000);
+const ironVars=rockVars.map(g=>g.clone()),sulfVars=rockVars.map(g=>g.clone());
+function addRock(x,z,s=1,ore){
+ const gv=ore==='iron'?npick(ironVars):ore==='sulfur'?npick(sulfVars):npick(rockVars);
  const sx=s*nrr(.9,1.2),sy=s*nrr(.8,1.1),sz=s*nrr(.9,1.2),ry=nr()*6.28,y=terrainHeight(x,z)-.05;
- const o={mesh:{position:new V3(x,y,z)},type:'rock',hp:20,alive:true,radius:1.25*s};
- _reg(_rockInst,gv,rockMat,{o,x,y,z,ry,sx,sy,sz});
+ const o={mesh:{position:new V3(x,y,z)},type:'rock',hp:10,alive:true,radius:1.25*s,ore:ore||null};
+ _reg(_rockInst,gv,ore==='iron'?ironMat:ore==='sulfur'?sulfMat:rockMat,{o,x,y,z,ry,sx,sy,sz});
  objects.push(o);
 }
 const stumpGeo=trunkGeo(.28,.42,.45,8,1,0,.4);
@@ -530,6 +532,12 @@ for(let i=0,NT=Math.round(460*ISLAND_K*ISLAND_K*.75);i<NT;i++){
  else addTree(x,z,.8+rnd()*.6,'oak');
  placed.push([x,z]);
 }
+// рудные камни: свой генератор случайных чисел, чтобы не сдвигать остальной мир
+{let sd=424242;const orn=()=>(sd=(sd*1664525+1013904223)>>>0)/4294967296;
+ for(const [ore,N] of [['iron',16],['sulfur',12]])for(let i=0,c=0;c<N&&i<800;i++){
+  const a=orn()*Math.PI*2,r=22+Math.sqrt(orn())*108*ISLAND_K,x=Math.cos(a)*r,z=Math.sin(a)*r,h=terrainHeight(x,z);
+  if(h<=-.8||(Math.abs(x-cityCenter.x)<64&&Math.abs(z-cityCenter.z)<64)||!freeSpot(x,z,4))continue;
+  placed.push([x,z]);addRock(x,z,.9+orn()*.5,ore);c++}}
 
 // ---- сборка инстансов + отсечение по расстоянию и направлению взгляда ----
 const _instAll=[],_farM=[];let _ipx=1e9,_ipz=1e9,_iyaw=1e9,_imenu=null,_idirty=true;
@@ -978,6 +986,9 @@ const itemDefs={
  metal:{name:'Металл',icon:'🔩',stack:1000,desc:'Добывается кирками из камней'},
  cloth:{name:'Ткань',icon:'🧵',stack:1000,desc:'Волокна с деревьев, подарки'},
  powder:{name:'Порох',icon:'💥',stack:1000},
+ ironore:{name:'Железная руда',short:'Жел. руда',icon:'🟤',stack:1000,desc:'Переплавь в печке с дровами в металл'},
+ sulfurore:{name:'Серная руда',short:'Сер. руда',icon:'🟨',stack:1000,desc:'Переплавь в печке с дровами в серу'},
+ sulfur:{name:'Сера',icon:'🟡',stack:1000,desc:'Нужна для пороха'},
  // инструменты (tree/rock — урон за удар, ore — металл с камня, cd — перезарядка)
  axe:{name:'Каменный топор',short:'Топор',icon:'🪓',stack:1,type:'tool',tree:1,rock:1,ore:0,cd:1,desc:'Рубит деревья, бьёт камни'},
  iaxe:{name:'Железный топор',short:'Жел. топор',icon:'🪓',stack:1,type:'tool',tree:4,rock:1,ore:0,cd:.8,desc:'Деревья рубит в 4 раза быстрее'},
@@ -1191,6 +1202,7 @@ function fitsInventory(map){
 // ---------- КРАФТ ----------
 const RECIPES=[
  {g:'Материалы',id:'powder',n:10,cost:{stone:20,wood:10}},
+ {id:'powder',n:20,cost:{sulfur:10,wood:5}},
  {g:'Инструменты',id:'wpick',cost:{wood:80}},
  {id:'spick',cost:{wood:50,stone:60}},
  {id:'ipick',cost:{wood:40,metal:50}},
@@ -1391,15 +1403,18 @@ function gather(){
  const pl=window.MP?window.MP.meleeTarget():null;if(pl){window.MP.damage(pl,MELEE_DMG[it.id]||10);sfx('hit');return}
  const an=meleeTarget();if(an){hurtAnimal(an,MELEE_DMG[it.id]||10,an.x,an.y+an.s.h*.6,an.z);sfx('hit');return}
  const o=nearest();if(!o){toast('Подойди ближе и наведи взгляд на ресурс');return}
- o.hp-=o.type==='tree'?def.tree:def.rock;
+ o.hp-=1;
  let gotCloth=false;
  if(o.hp<=0){
   if(o.type==='tree'){addItem('wood',50,true);if(Math.random()<.5){addItem('cloth',8+(Math.random()*8|0),true);gotCloth=true}}
-  else{addItem('stone',50,true);if(def.ore)addItem('metal',def.ore,true)}
+  else if(o.ore==='iron')addItem('ironore',30,true);
+   else if(o.ore==='sulfur')addItem('sulfurore',20,true);
+   else{addItem('stone',50,true);if(def.ore)addItem('metal',def.ore,true)}
   refresh();o.alive=false;_idirty=true;shadowDirty=true;if(o.type==='tree')addStump(o.mesh.position,o.s);
  }
- if(o.type==='tree')toast(o.hp<=0?'Дерево сломано: +50 дерева'+(gotCloth?', +ткань':''):'Удар по дереву ('+Math.max(0,Math.round(20-o.hp))+'/20)');
- else toast(o.hp<=0?'Камень добыт: +50 камня'+(def.ore?', +'+def.ore+' металла':''):'Удар по камню');
+ if(o.type==='tree')toast(o.hp<=0?'Дерево сломано: +50 дерева'+(gotCloth?', +ткань':''):'Удар по дереву ('+Math.max(0,Math.round(10-o.hp))+'/10)');
+ else if(o.ore)toast(o.hp<=0?(o.ore==='iron'?'Железо добыто: +30 железной руды':'Сера добыта: +20 серной руды'):(o.ore==='iron'?'Удар по железу':'Удар по сере')+' ('+Math.max(0,Math.round(10-o.hp))+'/10)');
+  else toast(o.hp<=0?'Камень добыт: +50 камня'+(def.ore?', +'+def.ore+' металла':''):'Удар по камню');
 }
 function makePanel(title,html){document.querySelector('#panelTitle').textContent=title;document.querySelector('#panelContent').innerHTML=html;document.querySelector('#panelShade').classList.remove('hidden')}
 function equipAxe(){
@@ -2260,9 +2275,22 @@ function bCodePanel(title,hint,cb){
 function bWardPanel(a){
  const fk=a.kind==='furnace',bx=a.kind==='box',sync=()=>{bDirty=true;if(bOnline())bNet({t:'wset',id:a.id,items:a.items.filter(Boolean)})};
  lootUI({title:bWTitle(a.kind),items:a.items,cap:bx?8:fk?6:12,compact:true,put:true,fullMsg:bx?'Ящик полон':fk?'Печка полна':'Шкаф полон',changed:sync,
-  extra:fk?()=>'<button class="menuBtn" data-cook style="margin-top:10px;padding:11px">🔥 ЖАРИТЬ МЯСО (1 дерево на 2 мяса)</button>':null,
-  bind:fk?render=>{const b=document.querySelector('[data-cook]');if(b)b.onclick=()=>{if(bCook(a)){sync();render()}}}:null})
+  extra:fk?()=>'<button class="menuBtn" data-cook style="margin-top:10px;padding:11px">🔥 ЖАРИТЬ МЯСО (1 дерево на 2 мяса)</button><button class="menuBtn" data-smelt style="margin-top:8px;padding:11px">⚒ ПЛАВИТЬ РУДУ (1 дерево на 2 руды)</button>':null,
+  bind:fk?render=>{const b=document.querySelector('[data-cook]');if(b)b.onclick=()=>{if(bCook(a)){sync();render()}};const c=document.querySelector('[data-smelt]');if(c)c.onclick=()=>{if(bSmelt(a)){sync();render()}}}:null})
 }
+function bSmelt(a){
+ const it=a.items,get=id=>it.find(x=>x&&x.id===id),iron=get('ironore'),sul=get('sulfurore'),wood=get('wood');
+ if(!iron&&!sul){toast('Положи железную или серную руду внутрь печки');return false}
+ if(!wood){toast('Нужны дрова — положи дерево внутрь');return false}
+ const room=id=>{const e=get(id);return itemDefs[id].stack-(e?e.count:0)};
+ const cap=wood.count*2,ci=iron?Math.min(iron.count,room('metal'),cap):0,cs=sul?Math.min(sul.count,room('sulfur'),cap-ci):0;
+ if(ci+cs<=0){toast('Нет места для результата');return false}
+ const burn=Math.ceil((ci+cs)/2),bak=it.map(x=>({id:x.id,count:x.count})),put=(id,n)=>{if(n<=0)return;const e=get(id);if(e)e.count+=n;else it.push({id,count:n})};
+ if(iron)iron.count-=ci;if(sul)sul.count-=cs;wood.count-=burn;
+ for(let k=it.length-1;k>=0;k--)if(!it[k]||it[k].count<=0)it.splice(k,1);
+ put('metal',ci);put('sulfur',cs);
+ if(it.length>6){it.length=0;for(const x of bak)it.push(x);toast('Нет места в печке — освободи ячейку');return false}
+ sfx('craft');toast('⚒ Переплавлено: '+(ci?'металл ×'+ci:'')+(ci&&cs?', ':'')+(cs?'сера ×'+cs:'')+' (дров: '+burn+')',2400);return true}
 function bCook(a){
  const it=a.items,meat=it.find(x=>x&&x.id==='meat'),wood=it.find(x=>x&&x.id==='wood'),cooked=it.find(x=>x&&x.id==='cooked');
  if(!meat){toast('Положи сырое мясо внутрь печки');return false}
