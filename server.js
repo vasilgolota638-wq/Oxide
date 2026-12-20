@@ -260,7 +260,7 @@ function act(sock, m) {
 }
 
 // ---------- снимок для конкретного игрока (коды и чужое содержимое НЕ отправляются) ----------
-let io, bt = null;
+let bt = null;
 function snap(uid) {
   return {
     f: Object.values(S.floors).map(f => [f.i, f.j, f.top, f.bot]),
@@ -277,7 +277,6 @@ function changed() {
 }
 
 (function attach(_io) {
-  io = _io;
   io.on('connection', socket => {
     const raw = socket.handshake.auth && socket.handshake.auth.uid;
     socket.uid = /^[0-9a-f]{32}$/.test(raw || '') ? raw : 'anon-' + socket.id;
