@@ -1981,7 +1981,7 @@ function bRemoveWard(a){a.col.off=true;gDel(a.col);bGroup.remove(a.m);const n=bW
 // Высота крыши в клетке: верх соседней стены, иначе высота соседней крыши (null — опоры нет).
 function bRoofSupport(i,j){
  let y=null;
- for(const k of cellEdges(i,j)){const w=bWalls.get(k);if(w){const t=w.base+BWH;y=y===null?t:Math.max(y,t)}}
+ for(const k of cellEdges(i,j)){const w=bWalls.get(k);if(w){const t=w.base+BWH;y=y===null?t:Math.min(y,t)}}
  if(y!==null)return y;
  for(const[a,b]of[[1,0],[-1,0],[0,1],[0,-1]]){const r=bRoofs.get((i+a)+','+(j+b));if(r)return r.y}
  return null}
