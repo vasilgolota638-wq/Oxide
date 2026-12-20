@@ -34,9 +34,12 @@
 // Хранит постройки в buildings.json (рядом с файлом или BUILD_FILE=/путь/файл.json).
 const FILE = process.env.BUILD_FILE || path.join(ROOT, 'buildings.json');
 const BS = 3, T = 0.1, MAX_PER_UID = 2500, WARD_CAP = { box: 8, ward: 12, furnace: 6 };
+const PRIV_R = 30;   // радиус шкафа: строить и сносить рядом можно только авторизованным
+const FURN = { woodT: 6, itemT: 3, cap: 6, recipes: { ironore: 'metal', sulfurore: 'sulfur', meat: 'cooked' }, stack: { metal: 1000, sulfur: 1000, cooked: 100 } };
 
-let S = { floors: {}, walls: {}, roofs: {}, wards: {}, next: 1, imported: {} };
+let S = { floors: {}, walls: {}, roofs: {}, wards: {}, stairs: {}, next: 1, imported: {} };
 try { S = Object.assign(S, JSON.parse(fs.readFileSync(FILE, 'utf8'))); } catch (e) {}
+for (const a of Object.values(S.wards)) if (a.kind === 'ward' && !Array.isArray(a.priv)) a.priv = [a.own];
 
 let saveT = null;
 function saveNow() {
@@ -50,7 +53,7 @@ const int = v => Number.isInteger(v) && Math.abs(v) < 10000;
 const wpos = (o, i, j) => o === 0 ? [i * BS, (j + .5) * BS] : [(i + .5) * BS, j * BS];
 const wcells = (o, i, j) => o === 0 ? [[i, j], [i, j + 1]] : [[i, j], [i + 1, j]];
 const edges = (i, j) => ['0,' + i + ',' + j, '0,' + i + ',' + (j - 1), '1,' + i + ',' + j, '1,' + (i - 1) + ',' + j];
-const count = uid => [S.floors, S.walls, S.roofs, S.wards].reduce((n, m) => n + Object.values(m).filter(x => x.own === uid).length, 0);
+const count = uid => [S.floors, S.walls, S.roofs, S.wards, S.stairs].reduce((n, m) => n + Object.values(m).filter(x => x.own === uid).length, 0);
 
 function cleanItems(arr, cap) {
   if (!Array.isArray(arr)) return [];
@@ -106,6 +109,35 @@ function los(sock, tx, tz, gap, skipKey) {
   }
   return true;
 }
+const NOACC = '🔒 Рядом чужой шкаф — нужен доступ (авторизуйся в шкафу)';
+const privOf = a => a.priv || (a.priv = [a.own]);
+function access(uid, x, z, own) {
+  const c = Object.values(S.wards).filter(a => a.kind === 'ward' && Math.hypot(a.x - x, a.z - z) < PRIV_R);
+  if (c.length) return c.every(a => privOf(a).includes(uid)) ? { ok: true } : { ok: false, msg: NOACC };
+  return (own === undefined || own === uid) ? { ok: true } : { ok: false, msg: 'Это не твоя постройка' };
+}
+function furnStep(a) {
+  const it = a.items, find = id => it.find(x => x && x.id === id);
+  let src = null;
+  for (const id in FURN.recipes) {
+    const s = find(id); if (!s || s.count <= 0) continue;
+    const oid = FURN.recipes[id], o = find(oid);
+    if (o ? o.count < FURN.stack[oid] : (it.length < FURN.cap || s.count === 1)) { src = s; break; }
+  }
+  if (!src) { a.on = false; a.prog = 0; return; }
+  if (!(a.burn > 0)) {
+    const w = find('wood');
+    if (!w || w.count <= 0) { a.on = false; a.prog = 0; a.burn = 0; return; }
+    w.count--; a.burn = FURN.woodT; if (w.count <= 0) it.splice(it.indexOf(w), 1);
+  }
+  a.burn--; a.prog = (a.prog | 0) + 1;
+  if (a.prog >= FURN.itemT) {
+    a.prog = 0; src.count--;
+    const oid = FURN.recipes[src.id], o = find(oid);
+    if (o) o.count++; else it.push({ id: oid, count: 1 });
+    if (src.count <= 0) it.splice(it.indexOf(src), 1);
+  }
+}
 const near = (sock, x, z, r) => { const p = P[sock.id]; return !!p && Math.hypot(p.x - x, p.z - z) <= r; };
 
 // ---------- коды ----------
@@ -130,10 +162,10 @@ function act(sock, m) {
       if (S.imported[uid]) return no('Уже импортировано');
       const d = m.d || {}; let n = count(uid);
       const room = () => n++ < MAX_PER_UID;
-      for (const f of (d.f || [])) if (Array.isArray(f) && int(f[0]) && int(f[1]) && num(f[2]) && num(f[3]) && room()) {
+      for (const f of (d.f || [])) if (Array.isArray(f) && int(f[0]) && int(f[1]) && num(f[2]) && num(f[3]) && access(uid, f[0] * BS, f[1] * BS).ok && room()) {
         const k = f[0] + ',' + f[1]; if (!S.floors[k]) S.floors[k] = { i: f[0], j: f[1], top: f[2], bot: f[3], own: uid };
       }
-      for (const w of (d.w || [])) if (Array.isArray(w) && (w[0] === 0 || w[0] === 1) && int(w[1]) && int(w[2]) && (w[3] === 'wall' || w[3] === 'doorway') && num(w[4]) && room()) {
+      for (const w of (d.w || [])) if (Array.isArray(w) && (w[0] === 0 || w[0] === 1) && int(w[1]) && int(w[2]) && (w[3] === 'wall' || w[3] === 'doorway') && num(w[4]) && access(uid, ...wpos(w[0], w[1], w[2])).ok && room()) {
         const k = w[0] + ',' + w[1] + ',' + w[2]; if (S.walls[k]) continue;
         let door = null;
         if (w[3] === 'doorway' && w[5] && typeof w[5] === 'object') {
@@ -142,13 +174,13 @@ function act(sock, m) {
         }
         S.walls[k] = { o: w[0], i: w[1], j: w[2], kind: w[3], base: w[4], own: uid, door };
       }
-      for (const r of (d.r || [])) if (Array.isArray(r) && int(r[0]) && int(r[1]) && num(r[2]) && room()) {
+      for (const r of (d.r || [])) if (Array.isArray(r) && int(r[0]) && int(r[1]) && num(r[2]) && access(uid, r[0] * BS, r[1] * BS).ok && room()) {
         const k = r[0] + ',' + r[1]; if (!S.roofs[k]) S.roofs[k] = { i: r[0], j: r[1], y: r[2], own: uid };
       }
-      for (const a of (d.k || [])) if (Array.isArray(a) && num(a[0]) && num(a[1]) && num(a[2]) && num(a[3]) && room()) {
+      for (const a of (d.k || [])) if (Array.isArray(a) && num(a[0]) && num(a[1]) && num(a[2]) && num(a[3]) && access(uid, a[0], a[1]).ok && room()) {
         const kind = (a[8] === 'box' || a[8] === 'furnace') ? a[8] : 'ward', lk = !!a[5] && /^\d{4}$/.test(String(a[6]));
         const id = String(S.next++);
-        S.wards[id] = { id, x: a[0], z: a[1], y: a[2], yaw: a[3], kind, own: uid, items: cleanItems(a[4], WARD_CAP[kind]), locked: lk, code: lk ? String(a[6]) : '', auth: lk ? [uid] : [] };
+        S.wards[id] = { id, x: a[0], z: a[1], y: a[2], yaw: a[3], kind, own: uid, items: cleanItems(a[4], WARD_CAP[kind]), locked: lk, code: lk ? String(a[6]) : '', auth: lk ? [uid] : [], priv: kind === 'ward' ? [uid] : undefined, on: false, burn: 0, prog: 0 };
       }
       S.imported[uid] = 1; changed(); return { ok: true };
     }
@@ -156,6 +188,7 @@ function act(sock, m) {
     case 'floor': {
       if (!int(m.i) || !int(m.j) || !num(m.top) || !num(m.bot)) return no('Ошибка');
       if (!near(sock, m.i * BS, m.j * BS, 14)) return no('Слишком далеко');
+      { const ac = access(uid, m.i * BS, m.j * BS); if (!ac.ok) return no(ac.msg); }
       const k = m.i + ',' + m.j; if (S.floors[k]) return no('Здесь уже есть пол');
       if (count(uid) >= MAX_PER_UID) return no('Лимит построек');
       S.floors[k] = { i: m.i, j: m.j, top: m.top, bot: m.bot, own: uid }; changed(); return { ok: true };
@@ -163,6 +196,7 @@ function act(sock, m) {
     case 'wall': {
       if (!(m.o === 0 || m.o === 1) || !int(m.i) || !int(m.j) || !num(m.base) || (m.kind !== 'wall' && m.kind !== 'doorway')) return no('Ошибка');
       const [cx, cz] = wpos(m.o, m.i, m.j); if (!near(sock, cx, cz, 14)) return no('Слишком далеко');
+      { const ac = access(uid, cx, cz); if (!ac.ok) return no(ac.msg); }
       const k = m.o + ',' + m.i + ',' + m.j; if (S.walls[k]) return no('Здесь уже стоит стена');
       if (!wcells(m.o, m.i, m.j).some(c => S.floors[c[0] + ',' + c[1]])) return no('Стену можно ставить только на пол');
       if (count(uid) >= MAX_PER_UID) return no('Лимит построек');
@@ -171,6 +205,7 @@ function act(sock, m) {
     case 'roof': {
       if (!int(m.i) || !int(m.j) || !num(m.y)) return no('Ошибка');
       if (!near(sock, m.i * BS, m.j * BS, 14)) return no('Слишком далеко');
+      { const ac = access(uid, m.i * BS, m.j * BS); if (!ac.ok) return no(ac.msg); }
       const k = m.i + ',' + m.j; if (!S.floors[k]) return no('Крышу можно ставить только над полом');
       if (S.roofs[k]) return no('Здесь уже есть крыша');
       if (count(uid) >= MAX_PER_UID) return no('Лимит построек');
@@ -180,16 +215,17 @@ function act(sock, m) {
       const kind = (m.kind === 'box' || m.kind === 'furnace') ? m.kind : 'ward';
       if (!num(m.x) || !num(m.z) || !num(m.y) || !num(m.yaw)) return no('Ошибка');
       if (!near(sock, m.x, m.z, 12)) return no('Слишком далеко');
+      { const ac = access(uid, m.x, m.z); if (!ac.ok) return no(ac.msg); }
       for (const a of Object.values(S.wards)) if (Math.abs(a.x - m.x) < .9 && Math.abs(a.z - m.z) < .9) return no('Здесь занято');
       if (count(uid) >= MAX_PER_UID) return no('Лимит построек');
       const id = String(S.next++);
-      S.wards[id] = { id, x: m.x, z: m.z, y: m.y, yaw: m.yaw, kind, own: uid, items: [], locked: false, code: '', auth: [] }; changed(); return { ok: true };
+      S.wards[id] = { id, x: m.x, z: m.z, y: m.y, yaw: m.yaw, kind, own: uid, items: [], locked: false, code: '', auth: [], priv: kind === 'ward' ? [uid] : undefined, on: false, burn: 0, prog: 0 }; changed(); return { ok: true };
     }
     case 'door': {
       const w = S.walls[m.o + ',' + m.i + ',' + m.j];
       if (!w || w.kind !== 'doorway' || w.door) return no('Нет проёма');
-      if (w.own !== uid) return no('Это не твоя постройка');
       const [cx, cz] = wpos(w.o, w.i, w.j); if (!near(sock, cx, cz, 10)) return no('Слишком далеко');
+      { const ac = access(uid, cx, cz, w.own); if (!ac.ok) return no(ac.msg); }
       w.door = { open: false, locked: false, code: '', auth: [] }; changed(); return { ok: true };
     }
     case 'lock': {
@@ -223,13 +259,50 @@ function act(sock, m) {
       if (!near(sock, a.x, a.z, 5) || !los(sock, a.x, a.z, .6)) return no('Слишком далеко');
       const c = checkLock(sock, a, m.code); if (!c.ok) return c;
       if (c.fresh) changed();
-      return { ok: true, items: a.items };
+      if (a.kind === 'furnace') { if (sock.furnRoom && sock.furnRoom !== a.id) sock.leave('furn:' + sock.furnRoom); sock.join('furn:' + a.id); sock.furnRoom = a.id; }
+      const r = { ok: true, items: a.items };
+      if (a.kind === 'ward') { const pr = privOf(a); Object.assign(r, { priv: pr.includes(uid) ? 1 : 0, own: a.own === uid ? 1 : 0, n: pr.length }); }
+      if (a.kind === 'furnace') Object.assign(r, { on: a.on ? 1 : 0, burn: a.burn | 0, prog: a.prog | 0 });
+      return r;
     }
     case 'wset': {
       const a = S.wards[m.id]; if (!a) return no('Нет такого контейнера');
       if (!near(sock, a.x, a.z, 6) || !los(sock, a.x, a.z, .6)) return no('Слишком далеко');
       if (a.locked && !a.auth.includes(uid)) return no('Заперто');
       a.items = cleanItems(m.items, WARD_CAP[a.kind]); dirty(); return { ok: true };
+    }
+    case 'fon': {
+      const a = S.wards[m.id]; if (!a || a.kind !== 'furnace') return no('Нет такой печки');
+      if (!near(sock, a.x, a.z, 5) || !los(sock, a.x, a.z, .6)) return no('Слишком далеко');
+      if (a.locked && !a.auth.includes(uid)) return no('Заперто');
+      if (m.on) {
+        if (a.on) return { ok: true, on: 1 };
+        if (!a.items.some(x => FURN.recipes[x.id])) return no('Положи руду или мясо внутрь печки');
+        if (!(a.burn > 0) && !a.items.some(x => x.id === 'wood')) return no('Нужны дрова — положи дерево внутрь');
+        a.on = true; a.prog = 0; changed(); return { ok: true, on: 1 };
+      }
+      a.on = false; a.prog = 0; changed(); return { ok: true, on: 0 };
+    }
+    case 'priv': {
+      const a = S.wards[m.id]; if (!a || a.kind !== 'ward') return no('Это не шкаф');
+      if (!near(sock, a.x, a.z, 5) || !los(sock, a.x, a.z, .6)) return no('Слишком далеко');
+      const c = checkLock(sock, a, m.code); if (!c.ok) return c;
+      const pr = privOf(a);
+      if (m.on === 'clear') { if (a.own !== uid) return no('Только владелец'); a.priv = [a.own]; }
+      else if (m.on) { if (!pr.includes(uid)) { if (pr.length >= 40) return no('Список доступа полон'); pr.push(uid); } }
+      else { if (uid === a.own) return no('Владелец не может снять свой доступ'); a.priv = pr.filter(x => x !== uid); }
+      changed(); return { ok: true, priv: privOf(a).includes(uid) ? 1 : 0, n: privOf(a).length };
+    }
+    case 'stairs': {
+      if (!int(m.i) || !int(m.j) || ![0, 1, 2, 3].includes(m.d) || !num(m.L) || !num(m.top) || m.L < 0.9 || m.L > 7.1) return no('Ошибка');
+      const f = S.floors[m.i + ',' + m.j]; if (!f) return no('Лестницу можно ставить только к полу');
+      if (Math.abs(f.top - m.top) > 0.05) return no('Ошибка');
+      if (!near(sock, m.i * BS, m.j * BS, 14)) return no('Слишком далеко');
+      if (S.floors[(m.i + [1, -1, 0, 0][m.d]) + ',' + (m.j + [0, 0, 1, -1][m.d])]) return no('Лестница ставится только с края пола');
+      { const ac = access(uid, m.i * BS, m.j * BS); if (!ac.ok) return no(ac.msg); }
+      const k = m.i + ',' + m.j + ',' + m.d; if (S.stairs[k]) return no('Здесь уже есть лестница');
+      if (count(uid) >= MAX_PER_UID) return no('Лимит построек');
+      S.stairs[k] = { i: m.i, j: m.j, d: m.d, L: m.L, top: m.top, own: uid }; changed(); return { ok: true };
     }
     case 'boom': {                         // ракета сносит одну деталь (стену, пол или крышу), любую, не только свою
       if (!num(m.x) || !num(m.z)) return no('Ошибка');
@@ -261,27 +334,32 @@ function act(sock, m) {
         if (!(m.o === 0 || m.o === 1) || !int(m.i) || !int(m.j)) return no('Ошибка');
         tbl = S.walls; key = m.o + ',' + m.i + ',' + m.j; [cx, cz] = wpos(m.o, m.i, m.j);
       } else return no('Ошибка');
-      const p = tbl[key]; if (!p) return no('Нет такой детали'); if (p.own !== uid) return no('Это не твоя постройка');
-      if (!near(sock, cx, cz, 14)) return no('Слишком далеко');
+      const p = tbl[key]; if (!p) return no('Нет такой детали'); if (!near(sock, cx, cz, 14)) return no('Слишком далеко');
+      { const ac = access(uid, cx, cz, p.own); if (!ac.ok) return no(ac.msg); }
       if ((p.tier | 0) >= 2) return no('Уже металл');
       p.tier = (p.tier | 0) + 1; p.hit = 0; changed(); return { ok: true, tier: p.tier };
     }
 
     case 'del': {
       if (m.k === 'floor') {
-        const f = S.floors[m.i + ',' + m.j]; if (!f) return no('Нет такой детали'); if (f.own !== uid) return no('Это не твоя постройка');
-        if (!near(sock, f.i * BS, f.j * BS, 14)) return no('Слишком далеко');
-        if (edges(f.i, f.j).some(k => S.walls[k]) || S.roofs[f.i + ',' + f.j]) return no('Сначала убери стены и крышу');
+        const f = S.floors[m.i + ',' + m.j]; if (!f) return no('Нет такой детали'); if (!near(sock, f.i * BS, f.j * BS, 14)) return no('Слишком далеко');
+        { const ac = access(uid, f.i * BS, f.j * BS, f.own); if (!ac.ok) return no(ac.msg); }
+        if (edges(f.i, f.j).some(k => S.walls[k]) || S.roofs[f.i + ',' + f.j] || [0, 1, 2, 3].some(d => S.stairs[f.i + ',' + f.j + ',' + d])) return no('Сначала убери стены, крышу и лестницу');
         delete S.floors[m.i + ',' + m.j];
       } else if (m.k === 'roof') {
-        const r = S.roofs[m.i + ',' + m.j]; if (!r) return no('Нет такой детали'); if (r.own !== uid) return no('Это не твоя постройка');
-        if (!near(sock, r.i * BS, r.j * BS, 14)) return no('Слишком далеко');
+        const r = S.roofs[m.i + ',' + m.j]; if (!r) return no('Нет такой детали'); if (!near(sock, r.i * BS, r.j * BS, 14)) return no('Слишком далеко');
+        { const ac = access(uid, r.i * BS, r.j * BS, r.own); if (!ac.ok) return no(ac.msg); }
         delete S.roofs[m.i + ',' + m.j];
       } else if (m.k === 'wall') {
-        const key = m.o + ',' + m.i + ',' + m.j, w = S.walls[key]; if (!w) return no('Нет такой детали'); if (w.own !== uid) return no('Это не твоя постройка');
-        const [cx, cz] = wpos(w.o, w.i, w.j); if (!near(sock, cx, cz, 14)) return no('Слишком далеко');
+        const key = m.o + ',' + m.i + ',' + m.j, w = S.walls[key]; if (!w) return no('Нет такой детали'); const [cx, cz] = wpos(w.o, w.i, w.j); if (!near(sock, cx, cz, 14)) return no('Слишком далеко');
+        { const ac = access(uid, cx, cz, w.own); if (!ac.ok) return no(ac.msg); }
         if (w.door && w.door.locked && !w.door.auth.includes(uid)) return no('🔒 Заперто — сначала введи код');
         delete S.walls[key];
+      } else if (m.k === 'stairs') {
+        const key = m.i + ',' + m.j + ',' + m.d, s = S.stairs[key]; if (!s) return no('Нет такой детали');
+        if (!near(sock, s.i * BS, s.j * BS, 14)) return no('Слишком далеко');
+        { const ac = access(uid, s.i * BS, s.j * BS, s.own); if (!ac.ok) return no(ac.msg); }
+        delete S.stairs[key];
       } else if (m.k === 'ward') {
         const a = S.wards[m.id]; if (!a) return no('Нет такой детали'); if (a.own !== uid) return no('Это не твоя постройка');
         if (!near(sock, a.x, a.z, 14)) return no('Слишком далеко');
@@ -302,7 +380,8 @@ function snap(uid) {
     f: Object.values(S.floors).map(f => [f.i, f.j, f.top, f.bot, f.tier | 0]),
     w: Object.values(S.walls).map(w => [w.o, w.i, w.j, w.kind, w.base, w.door ? { open: w.door.open ? 1 : 0, locked: w.door.locked ? 1 : 0, auth: (!w.door.locked || w.door.auth.includes(uid)) ? 1 : 0 } : 0, w.tier | 0]),
     r: Object.values(S.roofs).map(r => [r.i, r.j, r.y, r.tier | 0]),
-    k: Object.values(S.wards).map(a => [a.id, a.x, a.z, a.y, a.yaw, a.kind, a.locked ? 1 : 0, (!a.locked || a.auth.includes(uid)) ? 1 : 0])
+    s: Object.values(S.stairs).map(s => [s.i, s.j, s.d, s.L, s.top]),
+    k: Object.values(S.wards).map(a => [a.id, a.x, a.z, a.y, a.yaw, a.kind, a.locked ? 1 : 0, (!a.locked || a.auth.includes(uid)) ? 1 : 0, a.on ? 1 : 0, a.kind === 'ward' ? (privOf(a).includes(uid) ? 1 : 0) : 1])
   };
 }
 const sendSnap = s => s.emit('b:snap', snap(s.uid));
@@ -311,6 +390,17 @@ function changed() {
   if (bt) return;
   bt = setTimeout(() => { bt = null; for (const s of io.sockets.sockets.values()) sendSnap(s); }, 80);
 }
+
+setInterval(() => {
+  let snap = false;
+  for (const a of Object.values(S.wards)) {
+    if (a.kind !== 'furnace' || !a.on) continue;
+    furnStep(a); if (!a.on) snap = true;
+    io.to('furn:' + a.id).emit('b:furn', { id: a.id, items: a.items, on: a.on ? 1 : 0, burn: a.burn | 0, prog: a.prog | 0 });
+    dirty();
+  }
+  if (snap) changed();
+}, 1000);
 
 (function attach(_io) {
   io.on('connection', socket => {

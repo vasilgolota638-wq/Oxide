@@ -235,7 +235,7 @@ const renderer=new THREE.WebGLRenderer({antialias:GFX.aa, powerPreference:'high-
 renderer.setPixelRatio(Math.min(devicePixelRatio,GFX.pr));renderer.setSize(GAME_W(),GAME_H());mount.appendChild(renderer.domElement);
 // ---- реалистичный свет, небо, тени ----
 renderer.outputColorSpace=THREE.SRGBColorSpace;
-renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.0;
+renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.12;
 renderer.shadowMap.enabled=GFX.shadow>0;renderer.shadowMap.autoUpdate=false;let shadowDirty=true,lastSX=1e9,lastSZ=1e9;renderer.shadowMap.type=[THREE.PCFShadowMap,THREE.BasicShadowMap,THREE.PCFShadowMap,THREE.PCFSoftShadowMap][GFX.shadow];
 function cv(w,h){const c=document.createElement('canvas');c.width=w;c.height=h;return[c,c.getContext('2d')]}
 function tex(c,rx=1,ry=1,srgb=true){const t=new THREE.CanvasTexture(c);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.repeat.set(rx,ry);if(srgb)t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy());return t}
@@ -258,8 +258,8 @@ const NZ=(()=>{
   g.putImageData(im,0,0);return tex(c,rx,ry,srgb)}
  return{h2,fbm,n,cl,sm,mix,mul,hex,paint};
 })();
-const hemi=new THREE.HemisphereLight(0xc8d2dc,0x574c3c,1.3);scene.add(hemi);
-const sun=new THREE.DirectionalLight(0xffeccf,3.1),SUN_OFF=new THREE.Vector3(-56,88,40);
+const hemi=new THREE.HemisphereLight(0xd6dee8,0x6a5e4c,1.7);scene.add(hemi);
+const sun=new THREE.DirectionalLight(0xfff0d8,3.4),SUN_OFF=new THREE.Vector3(-56,88,40);
 sun.castShadow=GFX.shadow>0;const SH=[512,512,1024,2048][GFX.shadow];sun.shadow.mapSize.set(SH,SH);
 Object.assign(sun.shadow.camera,{left:-46,right:46,top:46,bottom:-46,near:10,far:260});
 sun.shadow.bias=-.0004;sun.shadow.normalBias=.05;scene.add(sun,sun.target);
@@ -363,6 +363,9 @@ function cityInfluence(x,z){
  const d=Math.max(Math.abs(x-cityCenter.x),Math.abs(z-cityCenter.z)),r=Math.hypot(x,z);
  return (1-smooth01((d-CITY_HALF)/44))*(1-smooth01((r-100)/35));
 }
+const MRT={x:120,z:-5,half:24,y:1.3};
+const mrtInfluence=(x,z)=>1-smooth01((Math.max(Math.abs(x-MRT.x),Math.abs(z-MRT.z))-MRT.half)/16);
+const inMRT=(x,z,m=0)=>Math.abs(x-MRT.x)<MRT.half+m&&Math.abs(z-MRT.z)<MRT.half+m;
 function terrainHeight(x,z){
  const r=Math.hypot(x,z);
  const waves=Math.sin(x*.045)*1.15+Math.cos(z*.041)*.9+Math.sin((x+z)*.019)*1.35;
@@ -376,7 +379,7 @@ function terrainHeight(x,z){
  const core=waves+hill1+hill2+hill3+hill4+hill5+hollow+hollow2;
  const t=Math.max(0,Math.min(1,(r-108*ISLAND_K)/(42*ISLAND_K)));
  const raw=core*(1-t)+(-1.05)*t,k=cityInfluence(x,z);
- return raw*(1-k)+CITY_Y*k;
+ const h0=raw*(1-k)+CITY_Y*k,mm=mrtInfluence(x,z);return mm>0?h0*(1-mm)+MRT.y*mm:h0;
 }
 const dryGrass=new THREE.Color(0x7a7747),dirtCol=new THREE.Color(0x5a4d38);
 const cityGround=new THREE.Color(0x6a6c63);
@@ -388,7 +391,7 @@ for(let j=0;j<=rings;j++){
   const a=i/segments*Math.PI*2,x=Math.cos(a)*r,z=Math.sin(a)*r,y=terrainHeight(x,z);
   verts.push(x,y,z);uvs.push(x/4,z/4);
   const beach=Math.max(0,Math.min(1,(r-(BEACH_START-5*ISLAND_K))/(17*ISLAND_K)));
-  const g=new THREE.Color(0x5b6743),b=new THREE.Color(0xb0a37f);g.lerp(b,beach);{const vn=Math.sin(x*.21)*Math.cos(z*.17)+Math.sin(x*.07+z*.09)*1.2+Math.sin(x*.55)*Math.cos(z*.6)*.4;g.lerp(dryGrass,Math.max(0,Math.min(1,vn*.35+.15)));if(vn>1.35)g.lerp(dirtCol,Math.min(.7,(vn-1.35)*1.2));const f=.88+.12*Math.sin(x*1.3)*Math.cos(z*1.1);g.multiplyScalar(f)}g.lerp(cityGround,Math.min(1,cityInfluence(x,z)*1.4)*.9);
+  const g=new THREE.Color(0x5b6743),b=new THREE.Color(0xb0a37f);g.lerp(b,beach);{const vn=Math.sin(x*.21)*Math.cos(z*.17)+Math.sin(x*.07+z*.09)*1.2+Math.sin(x*.55)*Math.cos(z*.6)*.4;g.lerp(dryGrass,Math.max(0,Math.min(1,vn*.35+.15)));if(vn>1.35)g.lerp(dirtCol,Math.min(.7,(vn-1.35)*1.2));const f=.88+.12*Math.sin(x*1.3)*Math.cos(z*1.1);g.multiplyScalar(f)}g.lerp(cityGround,Math.min(1,cityInfluence(x,z)*1.4)*.9);g.lerp(cityGround,Math.min(1,mrtInfluence(x,z)*1.4)*.85);
   colors.push(g.r,g.g,g.b);
   if(j<rings&&i<segments){const n=j*(segments+1)+i;indices.push(n,n+1,n+segments+1,n+1,n+segments+2,n+segments+1)}
  }
@@ -532,6 +535,7 @@ for(let i=0,NT=Math.round(460*ISLAND_K*ISLAND_K*.75);i<NT;i++){
  const a=rnd()*Math.PI*2,r=14+Math.sqrt(rnd())*118*ISLAND_K,x=Math.cos(a)*r,z=Math.sin(a)*r,h=terrainHeight(x,z);
  if(r<18||h<=-.95)continue;
  if(Math.abs(x-cityCenter.x)<64&&Math.abs(z-cityCenter.z)<64)continue;     // в городе деревьев нет
+ if(inMRT(x,z,12))continue;
  if(!freeSpot(x,z,3.2))continue;
  const dn=.5+.5*Math.sin(x*.045+1.3)*Math.cos(z*.05-.4)+.25*Math.sin((x-z)*.09),q=rnd();
  if(r>104*ISLAND_K&&h>-.9){if(q<.6){addTree(x,z,.85+rnd()*.5,'palm')}else if(q<.8)addRock(x,z,.6+rnd()*.7);else continue}
@@ -544,7 +548,7 @@ for(let i=0,NT=Math.round(460*ISLAND_K*ISLAND_K*.75);i<NT;i++){
 {let sd=424242;const orn=()=>(sd=(sd*1664525+1013904223)>>>0)/4294967296;
  for(const [ore,N] of [['iron',16],['sulfur',12]])for(let i=0,c=0;c<N&&i<800;i++){
   const a=orn()*Math.PI*2,r=22+Math.sqrt(orn())*108*ISLAND_K,x=Math.cos(a)*r,z=Math.sin(a)*r,h=terrainHeight(x,z);
-  if(h<=-.8||(Math.abs(x-cityCenter.x)<64&&Math.abs(z-cityCenter.z)<64)||!freeSpot(x,z,4))continue;
+  if(h<=-.8||(Math.abs(x-cityCenter.x)<64&&Math.abs(z-cityCenter.z)<64)||inMRT(x,z,12)||!freeSpot(x,z,4))continue;
   placed.push([x,z]);addRock(x,z,.9+orn()*.5,ore);c++}}
 
 // ---- сборка инстансов + отсечение по расстоянию и направлению взгляда ----
@@ -588,7 +592,7 @@ function scatter(mesh,n,rmax,ok,place,color){
  const m=new THREE.Matrix4(),q=new THREE.Quaternion(),e=new THREE.Euler(),pos=new V3(),sc=new V3();let k=0;
  for(let t=0;t<n*10&&k<n;t++){
   const a=nr()*6.2832,r=Math.sqrt(nr())*rmax,x=Math.cos(a)*r,z=Math.sin(a)*r,h=terrainHeight(x,z);
-  if(h<-.85||cityInfluence(x,z)>.5||!ok(x,z,r))continue;
+  if(h<-.85||cityInfluence(x,z)>.5||mrtInfluence(x,z)>.3||!ok(x,z,r))continue;
   place(sc);e.set(0,nr()*6.28,0);q.setFromEuler(e);pos.set(x,h-.02,z);m.compose(pos,q,sc);mesh.setMatrixAt(k,m);mesh.setColorAt(k,color());k++;
  }
  mesh.count=k;mesh.instanceMatrix.needsUpdate=true;if(mesh.instanceColor)mesh.instanceColor.needsUpdate=true;mesh.receiveShadow=true;scene.add(mesh);
@@ -608,7 +612,7 @@ function scatter(mesh,n,rmax,ok,place,color){
 const colliders=[];
 const lootCrateSpots=[];
 {
-const CX=cityCenter.x,CZ=cityCenter.z,GY=CITY_Y,LY=GY+.12,T_SCALE=4;
+let GY=CITY_Y,LY=GY+.12,CR_RICH=false;const CX=cityCenter.x,CZ=cityCenter.z,T_SCALE=4;
 let cseed=4242;function crnd(){cseed=(cseed*1664525+1013904223)>>>0;return cseed/4294967296}
 const cr2=(a,b)=>a+(b-a)*crnd(),pick=a=>a[(crnd()*a.length)|0];
 
@@ -715,7 +719,7 @@ for(let i=0;i<10;i++){
  if(crnd()<.5){const y=Math.PI/2+cr2(-.2,.2);box('concrete',CX+u+lane,GY+.06+.4,CZ+t,3,.8,.7,0xcfcfc6,y);solidC(CX+u+lane,CZ+t,3,.7,y)}
  else{const y=cr2(-.2,.2);box('concrete',CX+t,GY+.06+.4,CZ+u+lane,3,.8,.7,0xcfcfc6,y);solidC(CX+t,CZ+u+lane,3,.7,y)}
 }
-function crate(x,z){const s=cr2(.8,1.2),y=crnd()*1.5;pick([0x7a5a34,0x5b4a2f,0x4e5a3a]);lootCrateSpots.push({x,z,s,yaw:y,y:LY});solidC(x,z,s*1.4,s*1.4)}
+function crate(x,z){const s=cr2(.8,1.2),y=crnd()*1.5;pick([0x7a5a34,0x5b4a2f,0x4e5a3a]);lootCrateSpots.push({x,z,s,yaw:y,y:LY,rich:CR_RICH});solidC(x,z,s*1.4,s*1.4)}
 function rubble(x,z,r,n){for(let i=0;i<n;i++){const h=cr2(.25,.9);box('concrete',x+cr2(-r,r),LY+h/2-.05,z+cr2(-r,r),cr2(.5,1.6),h,cr2(.5,1.4),pick([0xffffff,0xd6d3c8,0xbab6a8]),crnd()*3)}}
 
 // ---- здания с проёмами, дверью и коллизиями ----
@@ -816,6 +820,26 @@ for(let ix=0;ix<4;ix++)for(let iz=0;iz<4;iz++){
  if(t==='apt3'||t==='apt2')dumpster(ox+(lw/2-1.6)*(crnd()<.5?-1:1),oz+(door==='S'?-1:1)*(ld/2-.9),0);
 }
 
+// ================== МИНИ-РТ «СКЛАД»: здесь спавнятся ящики с хорошим лутом ==================
+{
+ const MX=MRT.x,MZ=MRT.z;GY=MRT.y;LY=GY+.12;CR_RICH=true;
+ box('concrete',MX,GY+.01,MZ,40,.04,40,0xb8b6ae);
+ box('asphalt',MX,GY+.03,MZ,6,.06,40);
+ for(let t=-16.5;t<18;t+=3)for(const s of[-1,1]){
+  if(Math.abs(t)>2.9&&crnd()>.1){const h=crnd()<.15?1.1:2.2;box('metal',MX+t,LY+h/2,MZ+s*18,3,h,.16);solid(MX+t-1.5,MX+t+1.5,MZ+s*18-.2,MZ+s*18+.2)}
+  if(crnd()>.12){const h=crnd()<.15?1.1:2.2;box('metal',MX+s*18,LY+h/2,MZ+t,.16,h,3);solid(MX+s*18-.2,MX+s*18+.2,MZ+t-1.5,MZ+t+1.5)}
+ }
+ hollow(MX-6,MZ-8,14,10,1,'S',{mat:'metal',fh:5.2,pitch:7,ww:1.6,sill:3.2,wh:1.4,doorW:5,doorH:4.2,roofKeep:.4,breakChance:.1,crates:3});
+ hollow(MX+9,MZ-9,8,6,1,'W',{mat:'concrete',ww:2,sill:.9,wh:1.6,roofKeep:.7,crates:2});
+ const cc=[0x8a3b2e,0x2f4f6e,0x4a6a3c,0xb5702a];
+ container(MX-8,MZ+10,0,pick(cc),1);container(MX+2,MZ+12,Math.PI/2,pick(cc),2);container(MX+10,MZ+8,0,pick(cc),crnd()<.5?2:1);
+ waterTower(MX+11,MZ+2);
+ for(const[bx,bz]of[[-16,-14],[-15,-12.6],[-16.2,-11.5],[15.5,15],[14.2,16],[16,13.6]]){box('paint',MX+bx,LY+.45,MZ+bz,.62,.9,.62,pick([0x8a3b2e,0x2f4f6e,0x4a6a3c]));solidC(MX+bx,MZ+bz,.62,.62)}
+ for(const[lx,lz,dx]of[[-15,-15,1],[15,-15,-1],[-15,15,1],[15,15,-1]])lamp(MX+lx,MZ+lz,dx,0);
+ dumpster(MX-15,MZ+6,0);
+ for(const[cx,cz]of[[-3,3],[5,5],[-14,3],[15,-1],[-8,7],[3,7],[11,2],[-1,15]])crate(MX+cx,MZ+cz);
+ GY=CITY_Y;LY=GY+.12;CR_RICH=false;
+}
 // ---- вывод ----
 for(const k in B){
  const b=B[k],g=new THREE.BufferGeometry();
@@ -1774,7 +1798,7 @@ renderHotbar=function(){originalRenderHotbar();forceHotbarVisible();if(document.
 // ================== ДЕНЬ И НОЧЬ: смена каждые 20 минут ==================
 const PHASE_MS=20*60*1000,DAY_T0=Date.now()-.1*PHASE_MS;   // 20 минут день, 20 минут ночь; старт — раннее утро
 const skyU=sky.material.uniforms,_sunDir=new V3(),_moonDir=new V3();
-const SKYK={day:[[.14,.26,.44],[.6,.66,.72]],dusk:[[.12,.14,.32],[.85,.4,.18]],night:[[.004,.009,.035],[.02,.035,.075]]};
+const SKYK={day:[[.2,.38,.62],[.74,.8,.87]],dusk:[[.16,.2,.4],[.9,.5,.28]],night:[[.02,.04,.11],[.07,.1,.2]]};
 const lerpA=(a,b,t)=>[a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t,a[2]+(b[2]-a[2])*t];
 let nightF=0,dnPhase=null,dnShadowT=0,dnT=0;
 itemDefs.meat={name:'Мясо',icon:'🥩',stack:100,type:'food',heal:20,desc:'Сырое мясо. Восстанавливает 20 здоровья'};
@@ -1792,12 +1816,12 @@ function updDayNight(dt){
  scene.fog.color.setRGB(hor[0],hor[1],hor[2]);scene.fog.far=(360+160*dayF)*1.25*GFX.view;
  // основной источник света: солнце днём, луна ночью
  const sunUp=e>=0,dir=sunUp?_sunDir:_moonDir;
- if(sunUp){const w=smooth01(e/.4);sun.color.setRGB(1,.45+.43*w,.2+.49*w);sun.intensity=3.1*smooth01(e/.35)}
- else{sun.color.setRGB(.5,.6,1);sun.intensity=1.1*smooth01(-e/.3)}
+ if(sunUp){const w=smooth01(e/.4);sun.color.setRGB(1,.45+.43*w,.2+.49*w);sun.intensity=3.4*smooth01(e/.35)}
+ else{sun.color.setRGB(.5,.6,1);sun.intensity=2.0*smooth01(-e/.3)}
  SUN_OFF.set(dir.x*110,Math.max(dir.y,.22)*110,dir.z*110);
- hemi.intensity=.5+.8*dayF;
- hemi.color.setRGB(.1+.6*dayF,.15+.6*dayF,.35+.5*dayF);hemi.groundColor.setRGB(.025+.075*dayF,.03+.05*dayF,.05);
- renderer.toneMappingExposure=1.0+.3*nightF;
+ hemi.intensity=1.0+.7*dayF;
+ hemi.color.setRGB(.24+.55*dayF,.3+.55*dayF,.5+.4*dayF);hemi.groundColor.setRGB(.06+.1*dayF,.065+.07*dayF,.09);
+ renderer.toneMappingExposure=1.12+.45*nightF;
  dnShadowT-=dt;if(dnShadowT<=0){dnShadowT=2;shadowDirty=true}
  const ph=sunUp?'day':'night';
  if(dnPhase&&ph!==dnPhase&&started)toast(ph==='night'?'🌙 Наступила ночь — волки стали опаснее':'☀ Наступил день',4200);
@@ -1866,7 +1890,7 @@ function makeAnimalMesh(type){
 function randSpot(minD){
  for(let t=0;t<80;t++){
   const ang=Math.random()*6.2832,r=26+Math.random()*80*ISLAND_K,x=Math.cos(ang)*r,z=Math.sin(ang)*r;
-  if(inCity(x,z,6)||terrainHeight(x,z)<-.3||!canStandAt(x,z))continue;
+  if(inCity(x,z,6)||inMRT(x,z,6)||terrainHeight(x,z)<-.3||!canStandAt(x,z))continue;
   if(minD&&Math.hypot(x-player.x,z-player.z)<minD)continue;
   return{x,z};
  }
@@ -1925,7 +1949,7 @@ function harvest(a){
  lastLoot=now;addItem('meat',m,true);addItem('cloth',c,true);selectSlot(selected,true);
  removeAnimal(a);sfx('craft');updHud();toast('🥩 Мясо ×'+m+', 🧵 ткань ×'+c,2800);
 }
-function canWalk(x,z){return canStandAt(x,z)&&!inCity(x,z,0)&&x*x+z*z<(108*ISLAND_K)**2}
+function canWalk(x,z){return canStandAt(x,z)&&!inCity(x,z,0)&&!inMRT(x,z,0)&&x*x+z*z<(108*ISLAND_K)**2}
 function stepAnimal(a,dt){
  const S=a.s,dx=player.x-a.x,dz=player.z-a.z,dP=Math.hypot(dx,dz),playing=started;
  a.stateT-=dt;if(a.attackCd>0)a.attackCd-=dt;
@@ -1963,18 +1987,18 @@ function stepAnimal(a,dt){
 // ================== СТРОИТЕЛЬСТВО: план, пол, стены, крыша, двери, замки, шкафы ==================
 // Постройки хранятся на этом устройстве (localStorage). Сетка 3×3 м, стены высотой 2.7 м.
 const BS=3,BWH=2.7,BKEY='old_oxide_build_v1';
-const BCOST={floor:{wood:30},wall:{wood:20},doorway:{wood:25},roof:{wood:25}};
-const BNAME={floor:'Пол',wall:'Стена',doorway:'Проём',roof:'Крыша',del:'Снести'};
-const BICON={floor:'🟫',wall:'🧱',doorway:'🚪',roof:'🏠',del:'🗑'};
+const BCOST={floor:{wood:30},wall:{wood:20},doorway:{wood:25},roof:{wood:25},stairs:{wood:40}};
+const BNAME={floor:'Пол',wall:'Стена',doorway:'Проём',roof:'Крыша',stairs:'Лестница',del:'Снести'};
+const BICON={floor:'🟫',wall:'🧱',doorway:'🚪',roof:'🏠',stairs:'🪜',del:'🗑'};
 
 itemDefs.bplan={name:'План строительства',short:'План',icon:'📐',stack:1,type:'build',desc:'Пол, стены, проём под дверь и крыша. Выбери деталь и жми ПОСТРОИТЬ'};
 itemDefs.door={name:'Дверь',short:'Дверь',icon:'🚪',stack:5,type:'build',desc:'Ставится в стену с проёмом'};
 itemDefs.box={name:'Ящик',short:'Ящик',icon:'📦',stack:5,type:'build',desc:'Хранилище на 8 ячеек. Ставится на пол в доме. Можно запереть замком'};
 itemDefs.lock={name:'Кодовый замок',short:'Замок',icon:'🔒',stack:5,type:'build',desc:'Наведись на дверь, шкаф или ящик и задай код из 4 цифр'};
-itemDefs.mallet={name:'Киянка',short:'Киянка',icon:'⚒️',stack:1,type:'build',desc:'Держи в руке и жми СОБРАТЬ: сносит постройки и забирает ящики, шкафы и печки. Кнопка режима слева: улучшение пола, стен и потолка до камня (40 камня) и металла (20 металла)'};
-itemDefs.furnace={name:'Печка',short:'Печка',icon:'🔥',stack:3,type:'build',desc:'Жарит сырое мясо: положи мясо и дерево внутрь. Можно запереть замком'};
+itemDefs.mallet={name:'Киянка',short:'Киянка',icon:'⚒️',stack:1,type:'build',desc:'Держи в руке и жми СОБРАТЬ: сносит постройки и забирает ящики, шкафы и печки. Строить и сносить можно только там, где у тебя есть доступ в шкафу (радиус 30 м). Кнопка режима слева: улучшение пола, стен и потолка до камня (40 камня) и металла (20 металла)'};
+itemDefs.furnace={name:'Печка',short:'Печка',icon:'🔥',stack:3,type:'build',desc:'Жарит мясо и плавит руду, пока горит: положи дерево (топливо) и сырьё внутрь и зажги. Можно запереть замком'};
 itemDefs.cooked={name:'Жареное мясо',icon:'🍖',stack:100,type:'food',heal:50,desc:'Восстанавливает 50 здоровья'};
-itemDefs.wardrobe={name:'Шкаф',short:'Шкаф',icon:'🗄️',stack:3,type:'build',desc:'Хранилище на 12 ячеек. Можно запереть замком'};
+itemDefs.wardrobe={name:'Шкаф',short:'Шкаф',icon:'🗄️',stack:3,type:'build',desc:'Хранилище на 12 ячеек и шкаф доступа: пока ты в нём не авторизован, строить и сносить рядом (30 м) нельзя. Запри замком, иначе любой авторизуется'};
 RECIPES.splice(1,0,
  {g:'Строительство',id:'bplan',cost:{wood:100,cloth:20}},
  {id:'mallet',cost:{wood:40,stone:20}},
@@ -1985,12 +2009,15 @@ RECIPES.splice(1,0,
  {id:'furnace',cost:{stone:100,wood:20}}
 );
 
-const bFloors=new Map(),bWalls=new Map(),bRoofs=new Map(),bWard=[],bGroup=new THREE.Group();scene.add(bGroup);
+const bStairs=new Map(),bFloors=new Map(),bWalls=new Map(),bRoofs=new Map(),bWard=[],bGroup=new THREE.Group();scene.add(bGroup);
 let bMode='floor',bDirty=false,bLastUse=0,_bHeldPrev,_bInfoT=0;
 const bShadow=GFX.shadow>0;
 const bOnline=()=>!!(window.BNET&&window.BNET.ok());
 const bNet=(m,cb)=>{if(window.BNET)window.BNET.emit(m,cb);else if(cb)cb(null)};
 window.__bUid=(()=>{try{let u=localStorage.getItem('oo_uid');if(!/^[0-9a-f]{32}$/.test(u||'')){u=[...crypto.getRandomValues(new Uint8Array(16))].map(b=>b.toString(16).padStart(2,'0')).join('');localStorage.setItem('oo_uid',u)}return u}catch(e){return ''}})();
+const BPRIV_R=30;
+function bAccess(x,z){if(!bOnline())return true;for(const a of bWard)if(a.kind==='ward'&&a.priv===false&&Math.hypot(a.x-x,a.z-z)<BPRIV_R)return false;return true}
+const bNoAcc='🔒 Нужен доступ в шкафу рядом';
 const bFail=(res,pre)=>toast((pre||'🚫 ')+(res&&res.msg||'Сервер не ответил'));
 
 // ---------- материалы и модели ----------
@@ -2006,7 +2033,14 @@ const bMatIron=new THREE.MeshStandardMaterial({color:0xb9c0c7,roughness:.35,meta
 const bGhostMat=new THREE.MeshBasicMaterial({color:0x66ff66,transparent:true,opacity:.42,depthWrite:false});
 const _bg={};function bGeo(w,h,d){const k=w+'|'+h+'|'+d;return _bg[k]||(_bg[k]=new THREE.BoxGeometry(w,h,d))}
 function bBox(g,w,h,d,x,y,z,mat){const m=new THREE.Mesh(bGeo(w,h,d),mat);m.position.set(x,y,z);if(bShadow){m.castShadow=true;m.receiveShadow=true}g.add(m);return m}
-function mkFloor(top,bot){const g=new THREE.Group(),h=top-bot;bBox(g,BS-.02,h,BS-.02,0,bot+h/2,0,bMatWood);return g}
+function mkFloor(top,bot,i,j){const g=new THREE.Group();
+ if(i===undefined){const h=top-bot;bBox(g,BS-.02,h,BS-.02,0,bot+h/2,0,bMatWood);return g}   // призрак
+ const S=.25;bBox(g,BS-.02,S,BS-.02,0,top-S/2,0,bMatWood);
+ for(const[dx,dz]of[[-1.3,-1.3],[1.3,-1.3],[-1.3,1.3],[1.3,1.3]]){
+  const gy=terrainHeight(i*BS+dx,j*BS+dz)-.4,h=top-S-gy;
+  if(h>.35){bBox(g,.3,h,.3,dx,gy+h/2,dz,bMatWood);
+   if(h>1.4)bBox(g,.12,.12,BS-.7,dx,gy+h*.55,0,bMatWood)}}   // ножки + поперечина у высоких
+ return g}
 function mkWall(kind){const g=new THREE.Group();
  if(kind==='wall')bBox(g,BS,BWH,.2,0,BWH/2,0,bMatWood);
  else{const sw=(BS-1.5)/2,lh=BWH-2.1;
@@ -2048,7 +2082,7 @@ const bMatFire=new THREE.MeshBasicMaterial({color:0xff8a2a});
 function mkFurnace(){const g=new THREE.Group();
  bBox(g,.84,.9,.84,0,.45,0,bMatStone);bBox(g,.9,.08,.9,0,.92,0,bMatDark);bBox(g,.9,.08,.9,0,.04,0,bMatDark);
  bBox(g,.26,.7,.26,.22,1.25,-.2,bMatStone);
- bBox(g,.48,.32,.04,0,.5,.43,bMatDark);bBox(g,.38,.22,.04,0,.5,.44,bMatFire);
+ bBox(g,.48,.32,.04,0,.5,.43,bMatDark);const fm=bBox(g,.38,.22,.04,0,.5,.44,bMatFire);fm.visible=false;g.userData.fireM=fm;
  const l=bBox(g,.11,.15,.06,.3,.2,.44,bMatIron);l.visible=false;g.userData.lockM=l;return g}
 function mkWard(){const g=new THREE.Group();
  bBox(g,1.0,2.0,.55,0,1.0,0,bMatWard);bBox(g,1.06,.06,.6,0,2.03,0,bMatDark);
@@ -2059,7 +2093,14 @@ function mkWard(){const g=new THREE.Group();
 // ---------- земля, пол и поиск препятствий ----------
 function bGroundY(x,z){const t=terrainHeight(x,z);if(!bFloors.size)return t;const f=bFloors.get(Math.round(x/BS)+','+Math.round(z/BS));return f&&f.top>t?f.top:t}
 let _bgy=null;
-function bGroundSmooth(x,z){const t=bGroundY(x,z);if(_bgy===null||Math.abs(t-_bgy)>3)_bgy=t;else _bgy+=(t-_bgy)*.35;return _bgy}
+const B_STEP=.8,B_STEP_S=1.5;
+function bStairY(x,z){let best=null;for(const s of bStairs.values()){const ax=(x-s.ex)*s.dx+(z-s.ez)*s.dz;if(ax<-.05||ax>s.L)continue;
+  const lat=Math.abs(s.dx?(z-s.ez):(x-s.ex));if(lat>.75)continue;const y=s.top-ax*s.slope;if(best===null||y>best)best=y}return best}
+function bWalkY(x,z,ref){let y=terrainHeight(x,z);
+ if(bFloors.size){const f=bFloors.get(Math.round(x/BS)+','+Math.round(z/BS));if(f&&f.top>y&&f.top<=ref+B_STEP)y=f.top}
+ if(bStairs.size){const s=bStairY(x,z);if(s!==null&&s>y&&s<=ref+B_STEP_S)y=s}
+ return y}
+function bGroundSmooth(x,z){const t=bWalkY(x,z,_bgy===null?terrainHeight(x,z):_bgy);if(_bgy===null||Math.abs(t-_bgy)>3)_bgy=t;else _bgy+=(t-_bgy)*.35;return _bgy}
 function bTerr(i,j){const cx=i*BS,cz=j*BS,h=[[-1.5,-1.5],[1.5,-1.5],[-1.5,1.5],[1.5,1.5],[0,0]].map(([a,b])=>terrainHeight(cx+a,cz+b));return{min:Math.min(...h),max:Math.max(...h)}}
 function bBlockedRect(x0,x1,z0,z1,incB){
  const a=Math.floor(x0/GRID),b=Math.floor(x1/GRID),c=Math.floor(z0/GRID),d=Math.floor(z1/GRID);
@@ -2093,7 +2134,15 @@ const cellEdges=(i,j)=>['0,'+i+','+j,'0,'+i+','+(j-1),'1,'+i+','+j,'1,'+(i-1)+',
 function gDel(c){const a=Math.floor((c.x0-.4)/GRID),b=Math.floor((c.x1+.4)/GRID),d=Math.floor((c.z0-.4)/GRID),e=Math.floor((c.z1+.4)/GRID);
  for(let i=a;i<=b;i++)for(let j=d;j<=e;j++){const l=gridCol.get(gkey(i,j));if(l){const n=l.indexOf(c);if(n>=0)l.splice(n,1)}}}
 function bCol(x0,x1,z0,z1,h){const c={x0,x1,z0,z1,bld:1,h};gAdd(gridCol,x0-.4,x1+.4,z0-.4,z1+.4,c);return c}
-function bAddFloor(i,j,top,bot){const k=i+','+j;if(bFloors.has(k))return;const g=mkFloor(top,bot);g.position.set(i*BS,0,j*BS);bGroup.add(g);bFloors.set(k,{i,j,top,bot,m:g})}
+function bAddFloor(i,j,top,bot){const k=i+','+j;if(bFloors.has(k))return;const g=mkFloor(top,bot,i,j);g.position.set(i*BS,0,j*BS);bGroup.add(g);bFloors.set(k,{i,j,top,bot,m:g})}
+function mkStairs(s){const g=new THREE.Group(),rise=s.top-s.gEnd,n=Math.max(2,Math.ceil(rise/.27)),tr=s.L/n;
+ for(let k=0;k<n;k++){const c=(k+.5)*tr,x=s.ex+s.dx*c,z=s.ez+s.dz*c,yt=s.top-(k+.5)*rise/n,gy=terrainHeight(x,z)-.3,h=Math.max(.1,yt-gy);
+  bBox(g,s.dx?tr:1.4,h,s.dx?1.4:tr,x,gy+h/2,z,bMatWood)}
+ return g}
+function bAddStairs(i,j,d,L,top){const k=i+','+j+','+d;if(bStairs.has(k))return;
+ const dx=[1,-1,0,0][d],dz=[0,0,1,-1][d],ex=i*BS+dx*1.5,ez=j*BS+dz*1.5,gEnd=terrainHeight(ex+dx*L,ez+dz*L);
+ const s={i,j,d,L,top,dx,dz,ex,ez,gEnd,slope:(top-gEnd)/L};s.m=mkStairs(s);bGroup.add(s.m);bStairs.set(k,s);shadowDirty=true}
+function bRemoveStairs(s){bGroup.remove(s.m);bStairs.delete(s.i+','+s.j+','+s.d);shadowDirty=true}
 function bAddRoof(i,j,y){const k=i+','+j;if(bRoofs.has(k))return;const g=mkRoof();g.position.set(i*BS,y,j*BS);bGroup.add(g);bRoofs.set(k,{i,j,y,m:g})}
 function bAddWall(o,i,j,kind,base,ds){
  const k=o+','+i+','+j;if(bWalls.has(k))return null;
@@ -2114,8 +2163,9 @@ function bAddWard(x,z,y,yaw,items,st,kind){
  kind=bKind(kind);
  const g=kind==='box'?mkBox():kind==='furnace'?mkFurnace():mkWard();g.position.set(x,y,z);g.rotation.y=yaw;bGroup.add(g);
  const r=wardRect(x,z,yaw,kind),col=bCol(r[0],r[1],r[2],r[3],y+(kind==='box'?.8:kind==='furnace'?1.4:2.1));
- const a={x,z,y,yaw,kind,items:items||[],locked:!!(st&&st.locked),code:(st&&st.code)||'',auth:!!(st&&st.auth),m:g,col};
- g.userData.lockM.visible=a.locked;bWard.push(a);return a}
+ const a={x,z,y,yaw,kind,items:items||[],locked:!!(st&&st.locked),code:(st&&st.code)||'',auth:!!(st&&st.auth),m:g,col,on:!!(st&&st.on),priv:!(st&&st.priv===0),burn:0,prog:0};
+ g.userData.lockM.visible=a.locked;bWard.push(a);bFurnVis(a);return a}
+function bFurnVis(a){if(a.kind==='furnace'&&a.m.userData.fireM)a.m.userData.fireM.visible=!!a.on}
 function bRemoveWall(w){for(const c of w.cols){c.off=true;gDel(c)}bGroup.remove(w.m);bWalls.delete(w.o+','+w.i+','+w.j)}
 function bRemoveFloor(f){bGroup.remove(f.m);bFloors.delete(f.i+','+f.j)}
 function bRemoveRoof(r){bGroup.remove(r.m);bRoofs.delete(r.i+','+r.j)}
@@ -2135,11 +2185,13 @@ function bCompute(mode){
   const p=bAimGround(9),i=Math.round(p.x/BS),j=Math.round(p.z/BS),x=i*BS,z=j*BS,R=BS/2;Object.assign(r,{i,j,x,z});
   if(bFloors.has(i+','+j)){r.msg='Здесь уже есть пол';return r}
   if(inCity(x,z,3)){r.msg='В городе строить нельзя';return r}
+   if(inMRT(x,z,3)){r.msg='На монументе строить нельзя';return r}
+   if(!bAccess(x,z)){r.msg=bNoAcc;return r}
   if(x*x+z*z>(ISLAND_RADIUS-12)**2){r.msg='Слишком близко к краю острова';return r}
-  const t=bTerr(i,j);if(t.min<.25){r.msg='Нельзя строить у воды';return r}
+  const t=bTerr(i,j);if(t.min<-.6){r.msg='Нельзя строить в воде';return r}
   let top=t.max+.12;
   for(const[a,b]of[[1,0],[-1,0],[0,1],[0,-1]]){const f=bFloors.get((i+a)+','+(j+b));if(f&&f.top>=t.max+.02){top=f.top;break}}
-  if(top-t.min>2.2){r.msg='Слишком неровный склон';return r}
+  if(top-t.min>6){r.msg='Слишком высокий обрыв';return r}
   if(bBlockedRect(x-R,x+R,z-R,z+R,false)){r.msg='Мешают дерево или камень';return r}
   Object.assign(r,{top,bot:t.min-.5,ok:true});return r}
  if(mode==='wall'||mode==='doorway'){
@@ -2150,17 +2202,37 @@ function bCompute(mode){
   let base=null;for(const[a,b]of wallCells(o,i,j)){const f=bFloors.get(a+','+b);if(f)base=base===null?f.top:Math.max(base,f.top)}
   if(base===null){r.msg='Стену можно ставить только на пол';return r}
   const rc=o===0?[cx-1.5,cx+1.5,cz-.15,cz+.15]:[cx-.15,cx+.15,cz-1.5,cz+1.5];
-  if(bBlockedRect(rc[0],rc[1],rc[2],rc[3],false)){r.msg='Мешает препятствие';return r}
+  if(inMRT(cx,cz,3)){r.msg='На монументе строить нельзя';return r}
+   if(!bAccess(cx,cz)){r.msg=bNoAcc;return r}
+   if(bBlockedRect(rc[0],rc[1],rc[2],rc[3],false)){r.msg='Мешает препятствие';return r}
   if(bPlayerIn(rc[0],rc[1],rc[2],rc[3],.45)){r.msg='Отойди — ты стоишь на месте стены';return r}
   Object.assign(r,{base,ok:true});return r}
- if(mode==='roof'){
+ if(mode==='stairs'){
+   const p=bAimGround(9);let f=null,bd=1e9;
+   for(const q of bFloors.values()){const d=Math.hypot(q.i*BS-p.x,q.j*BS-p.z);if(d<bd){bd=d;f=q}}
+   if(!f||bd>BS*1.9){r.msg='Наведись на край пола, куда нужна лестница';return r}
+   const ax=p.x-f.i*BS,az=p.z-f.j*BS,d=Math.abs(ax)>=Math.abs(az)?(ax>=0?0:1):(az>=0?2:3),dx=[1,-1,0,0][d],dz=[0,0,1,-1][d];
+   const ex=f.i*BS+dx*1.5,ez=f.j*BS+dz*1.5,top=f.top;Object.assign(r,{i:f.i,j:f.j,d,top,ex,ez,dx,dz,geo:true});
+   if(bFloors.has((f.i+dx)+','+(f.j+dz))){r.msg='Лестница ставится только с края пола';return r}
+   const wk=[f.i+','+f.j,(f.i-1)+','+f.j,f.i+','+f.j,f.i+','+(f.j-1)][d],w=bWalls.get((d<2?'1,':'0,')+wk);
+   if(w&&w.kind==='wall'){r.msg='Здесь стена — выбери проём или другой край';return r}
+   if(bStairs.has(f.i+','+f.j+','+d)){r.msg='Здесь уже есть лестница';return r}
+   let L=0;for(let t=1.2;t<=7;t+=.2){const g=terrainHeight(ex+dx*t,ez+dz*t);if(top-g<=t*.65){L=t;break}}
+   if(!L){L=7;r.L=L;r.gEnd=terrainHeight(ex+dx*L,ez+dz*L);r.msg='Слишком высоко для лестницы';return r}
+   r.L=L;r.gEnd=terrainHeight(ex+dx*L,ez+dz*L);
+   if(r.gEnd<-.6){r.msg='Нельзя строить в воде';return r}
+   if(!bAccess(ex,ez)){r.msg=bNoAcc;return r}
+   const x0=Math.min(ex,ex+dx*L)-(dx?0:.75),x1=Math.max(ex,ex+dx*L)+(dx?0:.75),z0=Math.min(ez,ez+dz*L)-(dz?0:.75),z1=Math.max(ez,ez+dz*L)+(dz?0:.75);
+   if(bBlockedRect(x0,x1,z0,z1,false)){r.msg='Мешает дерево или камень';return r}
+   r.ok=true;return r}
+  if(mode==='roof'){
   const p=bAimGround(9),ai=Math.round(p.x/BS),aj=Math.round(p.z/BS);
   // Кандидаты: клетки с полом, без крыши, у которых есть стена по краю или соседняя крыша.
   const cand=[];
   for(const f of bFloors.values()){if(bRoofs.has(f.i+','+f.j))continue;const y=bRoofSupport(f.i,f.j);if(y!==null)cand.push({i:f.i,j:f.j,x:f.i*BS,z:f.j*BS,y,py:y+BWH,r:2.3})}
   let h=bPick(cand.map(c=>({...c,y:c.py})),10);
   if(!h){let bd=4.5;for(const c of cand){const d=Math.hypot(c.x-p.x,c.z-p.z);if(d<bd){bd=d;h=c}}}
-  if(h){Object.assign(r,{i:h.i,j:h.j,x:h.x,z:h.z,y:h.py-BWH,ok:true});return r}
+  if(h){Object.assign(r,{i:h.i,j:h.j,x:h.x,z:h.z,y:h.py-BWH,ok:bAccess(h.x,h.z),msg:bAccess(h.x,h.z)?'':bNoAcc});return r}
   Object.assign(r,{i:ai,j:aj,x:ai*BS,z:aj*BS});
   if(!bFloors.has(ai+','+aj))r.msg='Крышу можно ставить только над полом';
   else if(bRoofs.has(ai+','+aj))r.msg='Здесь уже есть крыша';
@@ -2174,6 +2246,8 @@ function bWardTarget(kind){
  const rc=wardRect(x,z,yaw,kind),hs=[[rc[0],rc[2]],[rc[1],rc[2]],[rc[0],rc[3]],[rc[1],rc[3]]].map(([a,b])=>bGroundY(a,b)),y=Math.max(...hs);r.y=y;
  if(Math.hypot(x-player.x,z-player.z)>8){r.msg='Слишком далеко';return r}
  if(inCity(x,z,0)){r.msg='В городе ставить нельзя';return r}
+ if(inMRT(x,z,0)){r.msg='На монументе ставить нельзя';return r}
+ if(!bAccess(x,z)){r.msg=bNoAcc;return r}
  if(y<.2){r.msg='Нельзя ставить у воды';return r}
  if(y-Math.min(...hs)>.5){r.msg='Слишком неровное место';return r}
  if(bBlockedRect(rc[0],rc[1],rc[2],rc[3],true)){r.msg='Здесь занято';return r}
@@ -2193,6 +2267,7 @@ function bDoorways(){const a=[];for(const w of bWalls.values())if(w.kind==='door
 function bInteractables(){const a=[];for(const w of bWalls.values())if(w.door)a.push({t:'door',o:w,x:w.cx,y:w.base+1.05,z:w.cz,r:.95});
  for(const w of bWard)a.push({t:'ward',o:w,x:w.x,y:w.y+(w.kind==='ward'?1:.45),z:w.z,r:w.kind==='ward'?.8:.7});return a}
 function bPieces(){const a=[];
+ for(const s of bStairs.values())a.push({t:'stairs',o:s,x:s.ex+s.dx*s.L/2,y:(s.top+s.gEnd)/2+.4,z:s.ez+s.dz*s.L/2,r:1.1});
  for(const f of bFloors.values())a.push({t:'floor',o:f,x:f.i*BS,y:f.top,z:f.j*BS,r:1.3});
  for(const w of bWalls.values())a.push({t:'wall',o:w,x:w.cx,y:w.base+1.35,z:w.cz,r:1.3});
  for(const r of bRoofs.values())a.push({t:'roof',o:r,x:r.i*BS,y:r.y+BWH+.1,z:r.j*BS,r:1.3});
@@ -2209,10 +2284,11 @@ function bPlace(r){
  if(!r.ok){toast('🚫 '+r.msg);return}
  if(!bPay(BCOST[r.type]))return;
  if(bOnline()){const cost=BCOST[r.type];
-  bNet(r.type==='floor'?{t:'floor',i:r.i,j:r.j,top:r.top,bot:r.bot}:r.type==='roof'?{t:'roof',i:r.i,j:r.j,y:r.y}:{t:'wall',kind:r.kind,o:r.o,i:r.i,j:r.j,base:r.base},res=>{
+  bNet(r.type==='stairs'?{t:'stairs',i:r.i,j:r.j,d:r.d,L:+r.L.toFixed(2),top:r.top}:r.type==='floor'?{t:'floor',i:r.i,j:r.j,top:r.top,bot:r.bot}:r.type==='roof'?{t:'roof',i:r.i,j:r.j,y:r.y}:{t:'wall',kind:r.kind,o:r.o,i:r.i,j:r.j,base:r.base},res=>{
    if(res&&res.ok){sfx('craft');toast('✅ '+BNAME[r.type]+' построен'+(r.type==='floor'?'':'а'),900)}
    else{for(const k in cost)addItem(k,cost[k],true);renderHotbar();bFail(res)}});return}
- if(r.type==='floor')bAddFloor(r.i,r.j,r.top,r.bot);
+ if(r.type==='stairs')bAddStairs(r.i,r.j,r.d,+r.L.toFixed(2),r.top);
+ else if(r.type==='floor')bAddFloor(r.i,r.j,r.top,r.bot);
  else if(r.type==='wall'||r.type==='doorway')bAddWall(r.o,r.i,r.j,r.kind,r.base);
  else if(r.type==='roof')bAddRoof(r.i,r.j,r.y);
  bDone();toast('✅ '+BNAME[r.type]+' построен'+(r.type==='floor'?'':'а'),900)}
@@ -2242,14 +2318,15 @@ function bUseLock(){
   renderHotbar();selectSlot(selected,true);bDone();toast('🔒 Замок установлен. Код: '+code,3000)})}
 function bDemolishNet(h){
  const o=h.o;let ref,m={};
- if(h.t==='floor'){if(cellEdges(o.i,o.j).some(k=>bWalls.has(k))||bRoofs.has(o.i+','+o.j)){toast('Сначала убери стены и крышу');return}ref={k:'floor',i:o.i,j:o.j};m=bHalf(BCOST.floor)}
+ if(h.t==='stairs'){ref={k:'stairs',i:o.i,j:o.j,d:o.d};m=bHalf(BCOST.stairs)}
+ else if(h.t==='floor'){if(cellEdges(o.i,o.j).some(k=>bWalls.has(k))||bRoofs.has(o.i+','+o.j)||[0,1,2,3].some(d=>bStairs.has(o.i+','+o.j+','+d))){toast('Сначала убери стены, крышу и лестницу');return}ref={k:'floor',i:o.i,j:o.j};m=bHalf(BCOST.floor)}
  else if(h.t==='roof'){ref={k:'roof',i:o.i,j:o.j};m=bHalf(BCOST.roof)}
  else if(h.t==='wall'){if(o.door&&o.door.locked&&!o.door.auth){toast('🔒 Заперто — сначала введи код');return}ref={k:'wall',o:o.o,i:o.i,j:o.j};m=bHalf(BCOST[o.kind]);if(o.door){m.door=(m.door||0)+1;if(o.door.locked)m.lock=(m.lock||0)+1}}
  else{if(o.locked&&!o.auth){toast('🔒 Заперто — сначала введи код');return}ref={k:'ward',id:o.id};m={[bItemOf(o.kind)]:1};if(o.locked)m.lock=1}
  if(!fitsInventory(m)){toast('Рюкзак полон — освободи место');return}
  bNet(Object.assign({t:'del'},ref),res=>{if(res&&res.ok){for(const id in m)if(m[id]>0)addItem(id,m[id],true);renderHotbar();selectSlot(selected,true);sfx('craft');toast('🗑 Снесено, возвращена часть ресурсов',1400)}else bFail(res)})}
 function bUpgrade(){
- const h=bPick(bPieces(),8);if(!h||h.t==='ward'){toast('Наведись на пол, стену или потолок');return}
+ const h=bPick(bPieces(),8);if(!h||h.t==='ward'||h.t==='stairs'){toast('Наведись на пол, стену или потолок');return}
  const o=h.o,t=o.tier||0;if(t>=2){toast('Уже металл — это максимум');return}
  if(!bOnline()){toast('Улучшение работает только онлайн');return}
  const cost=t===0?{stone:40}:{metal:20};if(!bPay(cost))return;
@@ -2259,8 +2336,9 @@ function bDemolish(){
  const h=bPick(bPieces(),8);if(!h){toast('Наведись на постройку');return}
  const o=h.o;
  if(bOnline())return bDemolishNet(h);
- if(h.t==='floor'){
-  if(cellEdges(o.i,o.j).some(k=>bWalls.has(k))||bRoofs.has(o.i+','+o.j)){toast('Сначала убери стены и крышу');return}
+ if(h.t==='stairs'){if(!bRefund(bHalf(BCOST.stairs)))return;bRemoveStairs(o)}
+ else if(h.t==='floor'){
+  if(cellEdges(o.i,o.j).some(k=>bWalls.has(k))||bRoofs.has(o.i+','+o.j)||[0,1,2,3].some(d=>bStairs.has(o.i+','+o.j+','+d))){toast('Сначала убери стены, крышу и лестницу');return}
   if(!bRefund(bHalf(BCOST.floor)))return;bRemoveFloor(o)}
  else if(h.t==='roof'){if(!bRefund(bHalf(BCOST.roof)))return;bRemoveRoof(o)}
  else if(h.t==='wall'){
@@ -2284,7 +2362,7 @@ function bToggleDoor(w){
  d.open=!d.open;bApplyDoor(w);bDirty=true;sfx('craft')}
 function bOpenWard(a){
  if(bOnline()){
-  const go=code=>bNet({t:'wopen',id:a.id,code},res=>{if(res&&res.ok){a.items=res.items||[];bWardPanel(a)}else bFail(res,'❌ ')});
+  const go=code=>bNet({t:'wopen',id:a.id,code},res=>{if(res&&res.ok){bApplyWopen(a,res);bWardPanel(a)}else bFail(res,'❌ ')});
   if(a.locked&&!a.auth)bCodePanel(bWTitle(a.kind),'Введи код замка',c=>go(c));else go();return}
  if(a.locked&&!a.auth){bCodePanel(bWTitle(a.kind),'Введи код замка',c=>{if(c===a.code){a.auth=true;bDirty=true;bWardPanel(a)}else toast('❌ Неверный код')});return}
  bWardPanel(a)}
@@ -2301,39 +2379,49 @@ function bCodePanel(title,hint,cb){
    else if(v.length<4)v+=k;
    draw()})};
  draw()}
+const FURN_WOOD_T=6,FURN_ITEM_T=3,FURN_RECIPES={ironore:'metal',sulfurore:'sulfur',meat:'cooked'},FURN_STACK={metal:1000,sulfur:1000,cooked:100},FURN_CAP=6;
+let furnOpen=null,furnRender=null;
+const furnPanelAlive=a=>furnOpen===a&&!document.querySelector('#panelShade').classList.contains('hidden')&&document.querySelector('#panelTitle').textContent===bWTitle('furnace');
+const furnPct=a=>a.on?Math.round((a.prog|0)/FURN_ITEM_T*100):0;
+function furnStatusText(a){const w=a.items.find(x=>x&&x.id==='wood');return a.on?'🔥 Горит · дров: '+(w?w.count:0)+' · горит ещё '+Math.max(0,a.burn|0)+' с · готовность '+(a.prog|0)+'/'+FURN_ITEM_T+' с':'🧯 Печка потушена'}
+function furnStatusUpdate(a){const e=document.querySelector('#furnSt');if(e)e.textContent=furnStatusText(a);const b=document.querySelector('#furnBar');if(b)b.style.width=furnPct(a)+'%'}
+function furnCanRun(a){if(!a.items.some(x=>x&&FURN_RECIPES[x.id]))return'Положи руду или мясо внутрь печки';if(!(a.burn>0)&&!a.items.some(x=>x&&x.id==='wood'))return'Нужны дрова — положи дерево внутрь';return''}
+function furnToggle(a,render){const want=!a.on;
+ if(bOnline()){bNet({t:'fon',id:a.id,on:want},res=>{if(res&&res.ok){a.on=!!res.on;a.prog=0;bFurnVis(a);sfx('craft');render()}else bFail(res)});return}
+ if(want){const e=furnCanRun(a);if(e){toast(e);return}}
+ a.on=want;a.prog=0;bFurnVis(a);bDirty=true;sfx('craft');render()}
+// шаг печки (для игры без сервера; на сервере то же самое)
+function furnStep(a){
+ const it=a.items,find=id=>it.find(x=>x&&x.id===id);let src=null;
+ for(const id in FURN_RECIPES){const s=find(id);if(!s||s.count<=0)continue;const oid=FURN_RECIPES[id],o=find(oid);
+  if(o?o.count<FURN_STACK[oid]:(it.length<FURN_CAP||s.count===1)){src=s;break}}
+ if(!src){a.on=false;a.prog=0;return}
+ if(!(a.burn>0)){const w=find('wood');if(!w||w.count<=0){a.on=false;a.prog=0;a.burn=0;return}w.count--;a.burn=FURN_WOOD_T;if(w.count<=0)it.splice(it.indexOf(w),1)}
+ a.burn--;a.prog=(a.prog|0)+1;
+ if(a.prog>=FURN_ITEM_T){a.prog=0;src.count--;const oid=FURN_RECIPES[src.id],o=find(oid);if(o)o.count++;else it.push({id:oid,count:1});if(src.count<=0)it.splice(it.indexOf(src),1)}}
+setInterval(()=>{if(bOnline())return;for(const a of bWard)if(a.kind==='furnace'&&a.on){furnStep(a);bFurnVis(a);bDirty=true;if(furnPanelAlive(a)&&furnRender)furnRender()}},1000);
+window.bFurn=d=>{const a=bWard.find(x=>x.id===d.id);if(!a)return;
+ const sig=JSON.stringify(a.items)+a.on;a.items.length=0;for(const x of d.items||[])a.items.push({id:x.id,count:x.count});
+ a.on=!!d.on;a.burn=d.burn|0;a.prog=d.prog|0;bFurnVis(a);
+ if(!furnPanelAlive(a))return;
+ if(sig!==JSON.stringify(a.items)+a.on&&furnRender)furnRender();else furnStatusUpdate(a)};
+// огонь печек светит ночью (2 лампы на ближайшие горящие печки)
+const bFireLights=[0,1].map(()=>{const l=new THREE.PointLight(0xff8a3a,0,10,2);l.position.set(0,-50,0);scene.add(l);return l});
+setInterval(()=>{const on=bWard.filter(a=>a.kind==='furnace'&&a.on).map(a=>({a,d:Math.hypot(a.x-player.x,a.z-player.z)})).filter(o=>o.d<45).sort((p,q)=>p.d-q.d);
+ bFireLights.forEach((l,i)=>{const o=on[i];if(o){l.position.set(o.a.x,o.a.y+1.1,o.a.z);l.intensity=8*(.85+.15*Math.random())}else l.intensity=0})},160);
+setInterval(()=>{bMatFire.color.setHex(Math.random()<.5?0xff8a2a:0xffb347)},130);
 function bWardPanel(a){
- const fk=a.kind==='furnace',bx=a.kind==='box',sync=()=>{bDirty=true;if(bOnline())bNet({t:'wset',id:a.id,items:a.items.filter(Boolean)})};
+ const fk=a.kind==='furnace',bx=a.kind==='box',wd=a.kind==='ward',sync=()=>{bDirty=true;if(bOnline())bNet({t:'wset',id:a.id,items:a.items.filter(Boolean)})};
+ const exF=()=>`<div style="margin-top:10px;border:1px solid #65775f;background:#26382a;padding:9px"><div id="furnSt" class="muted" style="font-weight:bold">${furnStatusText(a)}</div><div style="height:6px;background:#1c2a20;border:1px solid #65775f;margin:6px 0"><div id="furnBar" style="height:100%;width:${furnPct(a)}%;background:#e08a2a"></div></div></div><button class="menuBtn" data-fon style="margin-top:8px;padding:11px">${a.on?'🧯 ПОТУШИТЬ':'🔥 ЗАЖЕЧЬ'}</button><p class="muted">Дерево — топливо: 1 дерево горит ${FURN_WOOD_T} с. Каждые ${FURN_ITEM_T} с печка жарит мясо или плавит руду (железная → металл, серная → сера). Сама гаснет, когда кончились дрова или сырьё.</p>`;
+ const exW=()=>!bOnline()?'':`<div style="margin-top:10px;border:1px solid #65775f;background:#26382a;padding:9px"><div class="muted" style="font-weight:bold">${a.priv?'✅ У тебя есть доступ: можно строить и сносить рядом (радиус '+BPRIV_R+' м)':'⛔ Нет доступа: строить и сносить рядом нельзя'}</div><div class="muted">Авторизовано игроков: ${a.pn||1}</div></div>${a.priv?(a.mine?'':'<button class="menuBtn" data-auth style="margin-top:8px;padding:11px">🚫 СНЯТЬ МОЙ ДОСТУП</button>'):'<button class="menuBtn" data-auth style="margin-top:8px;padding:11px">🔑 АВТОРИЗОВАТЬСЯ</button>'}${a.mine?'<button class="menuBtn alt" data-clr style="margin-top:8px;padding:11px">🧹 ОТОЗВАТЬ ДОСТУП У ВСЕХ</button>':''}<p class="muted">Запри шкаф кодовым замком, иначе любой сможет авторизоваться.</p>`;
  lootUI({title:bWTitle(a.kind),items:a.items,cap:bx?8:fk?6:12,compact:true,put:true,fullMsg:bx?'Ящик полон':fk?'Печка полна':'Шкаф полон',changed:sync,
-  extra:fk?()=>'<button class="menuBtn" data-cook style="margin-top:10px;padding:11px">🔥 ЖАРИТЬ МЯСО (1 дерево на 2 мяса)</button><button class="menuBtn" data-smelt style="margin-top:8px;padding:11px">⚒ ПЛАВИТЬ РУДУ (1 дерево на 2 руды)</button>':null,
-  bind:fk?render=>{const b=document.querySelector('[data-cook]');if(b)b.onclick=()=>{if(bCook(a)){sync();render()}};const c=document.querySelector('[data-smelt]');if(c)c.onclick=()=>{if(bSmelt(a)){sync();render()}}}:null})
-}
-function bSmelt(a){
- const it=a.items,get=id=>it.find(x=>x&&x.id===id),iron=get('ironore'),sul=get('sulfurore'),wood=get('wood');
- if(!iron&&!sul){toast('Положи железную или серную руду внутрь печки');return false}
- if(!wood){toast('Нужны дрова — положи дерево внутрь');return false}
- const room=id=>{const e=get(id);return itemDefs[id].stack-(e?e.count:0)};
- const cap=wood.count*2,ci=iron?Math.min(iron.count,room('metal'),cap):0,cs=sul?Math.min(sul.count,room('sulfur'),cap-ci):0;
- if(ci+cs<=0){toast('Нет места для результата');return false}
- const burn=Math.ceil((ci+cs)/2),bak=it.map(x=>({id:x.id,count:x.count})),put=(id,n)=>{if(n<=0)return;const e=get(id);if(e)e.count+=n;else it.push({id,count:n})};
- if(iron)iron.count-=ci;if(sul)sul.count-=cs;wood.count-=burn;
- for(let k=it.length-1;k>=0;k--)if(!it[k]||it[k].count<=0)it.splice(k,1);
- put('metal',ci);put('sulfur',cs);
- if(it.length>6){it.length=0;for(const x of bak)it.push(x);toast('Нет места в печке — освободи ячейку');return false}
- sfx('craft');toast('⚒ Переплавлено: '+(ci?'металл ×'+ci:'')+(ci&&cs?', ':'')+(cs?'сера ×'+cs:'')+' (дров: '+burn+')',2400);return true}
-function bCook(a){
- const it=a.items,meat=it.find(x=>x&&x.id==='meat'),wood=it.find(x=>x&&x.id==='wood'),cooked=it.find(x=>x&&x.id==='cooked');
- if(!meat){toast('Положи сырое мясо внутрь печки');return false}
- if(!wood){toast('Нужны дрова — положи дерево внутрь');return false}
- const n=Math.min(meat.count,wood.count*2,cooked?100-cooked.count:100);
- if(n<=0){toast('Нет места для готового мяса');return false}
- const burn=Math.ceil(n/2),left=it.length-(meat.count===n?1:0)-(wood.count===burn?1:0);
- if(!cooked&&left>=6){toast('Нет места для готового мяса');return false}
- meat.count-=n;wood.count-=burn;
- if(cooked)cooked.count+=n;else it.push({id:'cooked',count:n});
- for(let k=it.length-1;k>=0;k--)if(!it[k]||it[k].count<=0)it.splice(k,1);
- sfx('craft');toast('🍖 Готово: жареное мясо ×'+n+' (сгорело дров: '+burn+')',2200);return true}
+  extra:fk?exF:wd?exW:null,
+  bind:render=>{furnOpen=fk?a:null;furnRender=fk?render:null;
+   const f=document.querySelector('[data-fon]');if(f)f.onclick=()=>furnToggle(a,render);
+   const u=document.querySelector('[data-auth]');if(u)u.onclick=()=>bNet({t:'priv',id:a.id,on:!a.priv},res=>{if(res&&res.ok){a.priv=!!res.priv;a.pn=res.n|0;toast(a.priv?'🔑 Доступ получен':'🚫 Доступ снят',1500);render()}else bFail(res)});
+   const c=document.querySelector('[data-clr]');if(c)c.onclick=()=>bNet({t:'priv',id:a.id,on:'clear'},res=>{if(res&&res.ok){a.pn=res.n|0;toast('🧹 Доступ отозван у всех',1500);render()}else bFail(res)})}})}
+function bApplyWopen(a,res){a.items=res.items||[];if(res.priv!==undefined)a.priv=!!res.priv;a.mine=!!res.own;a.pn=res.n|0;if(a.kind==='furnace'){a.on=!!res.on;a.burn=res.burn|0;a.prog=res.prog|0;bFurnVis(a)}}
 
-// ---------- лут как в Rust/Oxide: окно контейнера, предметы достаются по одному ----------
 let _lootTok=0;
 function lootClose(){_lootTok++}
 function lootSplit(map){const a=[];for(const id in map){let n=map[id];const st=itemDefs[id].stack;while(n>0){const k=Math.min(n,st);a.push({id,count:k});n-=k}}return a}
@@ -2397,7 +2485,7 @@ function lootUI(cfg){
 }
 
 // ---------- ящики с лутом (в зданиях города) ----------
-const CRATE_RESPAWN=12*60*1000,lootCrates=[];
+const CRATE_RESPAWN=12*60*1000,RICH_RESPAWN=6*60*1000,lootCrates=[];
 function makeCrateGeo(open){
  const P=[],add=(w,h,d,x,y,z,col)=>{const g=new THREE.BoxGeometry(w,h,d);paint(g,()=>C(col));xf(g,x,y,z);P.push(g)};
  const W=0x7a5a34,D=0x4a3820,M=0x3a3f3a,bh=open?.9:1;
@@ -2412,12 +2500,12 @@ const crateGeos={closed:makeCrateGeo(false),open:makeCrateGeo(true)};
 const crateMat=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.8});
 for(const sp of lootCrateSpots){
  const m=new THREE.Mesh(crateGeos.closed,crateMat);m.scale.setScalar(sp.s);m.position.set(sp.x,sp.y,sp.z);m.rotation.y=sp.yaw;m.castShadow=true;m.receiveShadow=true;scene.add(m);
- lootCrates.push({x:sp.x,z:sp.z,s:sp.s,m,items:null,opened:false,searched:false,respawn:0})}
+ lootCrates.push({x:sp.x,z:sp.z,s:sp.s,rich:sp.rich,m,items:null,opened:false,searched:false,respawn:0})}
 shadowDirty=true;
-function rollCrate(){
- const r={},rolls=1+(Math.random()<.5?1:0)+(Math.random()<.2?1:0);
+function rollCrate(c){
+ const rich=!!(c&&c.rich),r={},rolls=1+(Math.random()<.5?1:0)+(Math.random()<.2?1:0)+(rich?1+(Math.random()<.5?1:0):0);
  for(let i=0;i<rolls;i++){let w=Math.random()*LOOT_W,l=LOOT[0];for(const x of LOOT){w-=x[3];if(w<=0){l=x;break}}
-  let q=l[1]+Math.floor(Math.random()*(l[2]-l[1]+1));if(l[2]>1)q=Math.max(1,Math.round(q*.6));
+  let q=l[1]+Math.floor(Math.random()*(l[2]-l[1]+1));if(l[2]>1)q=Math.max(1,Math.round(q*(rich?.9:.6)));
   r[l[0]]=(r[l[0]]||0)+q}
  return lootSplit(r)}
 function nearCrate(){
@@ -2429,10 +2517,11 @@ function openCrate(c){
  const now=performance.now();if(now-lastLoot<500)return;
  if(!document.querySelector('#panelShade').classList.contains('hidden'))return;
  lastLoot=now;
- if(!c.items){c.items=rollCrate();c.searched=false}
+ if(!c.items){c.items=rollCrate(c);c.searched=false}
  if(!c.opened){c.opened=true;c.m.geometry=crateGeos.open;shadowDirty=true}
- lootUI({title:'📦 ЯЩИК',items:c.items,cap:Math.max(6,c.items.length),search:!c.searched,
-  onRevealed:()=>{c.searched=true},onEmpty:()=>{c.respawn=Date.now()+CRATE_RESPAWN}})}
+ lootUI({title:c.rich?'📦 ЯЩИК СКЛАДА':'📦 ЯЩИК',items:c.items,cap:Math.max(6,c.items.length),search:!c.searched,
+  onRevealed:()=>{c.searched=true},onEmpty:()=>{c.respawn=Date.now()+(c.rich?RICH_RESPAWN:CRATE_RESPAWN)}})}
+let mrtSeen=false;setInterval(()=>{if(!started)return;if(inMRT(player.x,player.z,0)){if(!mrtSeen){mrtSeen=true;toast('📍 Мини-РТ «Склад»: тут спавнятся ящики с лутом',3500)}}else if(!inMRT(player.x,player.z,12))mrtSeen=false},1500);
 setInterval(()=>{const t=Date.now();for(const c of lootCrates)if(c.respawn&&t>=c.respawn){c.items=null;c.opened=false;c.searched=false;c.respawn=0;c.m.geometry=crateGeos.closed;shadowDirty=true}},4000);
 
 // ---------- использование (кнопка СОБРАТЬ / E) ----------
@@ -2450,7 +2539,7 @@ function bUse(){
  if(h){if(now-bLastUse<350)return true;bLastUse=now;if(h.t==='door')bToggleDoor(h.o);else bOpenWard(h.o);return true}
  return false}
 function bPrompt(){
- const id=slots[selected]&&slots[selected].id;if(id==='mallet'){const h=bPick(bPieces(),8);return h?'⚒️ СОБРАТЬ — '+({floor:'снести пол',wall:'снести стену',roof:'снести крышу'}[h.t]||('забрать '+({box:'ящик',furnace:'печку',ward:'шкаф'}[h.o.kind]||'шкаф'))):''}
+ const id=slots[selected]&&slots[selected].id;if(id==='mallet'){const h=bPick(bPieces(),8);return h?'⚒️ СОБРАТЬ — '+({floor:'снести пол',wall:'снести стену',roof:'снести крышу',stairs:'снести лестницу'}[h.t]||('забрать '+({box:'ящик',furnace:'печку',ward:'шкаф'}[h.o.kind]||'шкаф'))):''}
  if(id==='bplan'||id==='door'||id==='wardrobe'||id==='box'||id==='lock'||id==='furnace')return'';
  if(!bWalls.size&&!bWard.length)return'';
  const h=bPickI(3.8);if(!h)return'';
@@ -2464,13 +2553,13 @@ document.querySelector('#hud').appendChild(bh);
 function updUseLabel(){const id=slots[selected]&&slots[selected].id;
  const L={bplan:bMode==='del'?'🗑 СНЕСТИ':'🔨 ПОСТРОИТЬ',door:'🚪 ПОСТАВИТЬ',wardrobe:'🗄 ПОСТАВИТЬ',box:'📦 ПОСТАВИТЬ',lock:'🔒 ЗАМОК',furnace:'🔥 ПОСТАВИТЬ',mallet:window.__mUp?'⬆ УЛУЧШИТЬ':'⚒️ СНЕСТИ / ЗАБРАТЬ'}[id];if(L)useBtnEl.textContent=L}
 function bInfoText(){
- if(bMode==='del'){const h=bPick(bPieces(),8);return h?'Цель: '+(h.t==='ward'&&h.o.kind==='box'?'ящик':({floor:'пол',wall:'стена',roof:'крыша',ward:'шкаф'})[h.t])+' · вернётся половина':'Наведись на постройку, чтобы снести'}
+ if(bMode==='del'){const h=bPick(bPieces(),8);return h?'Цель: '+(h.t==='ward'&&h.o.kind==='box'?'ящик':({floor:'пол',wall:'стена',roof:'крыша',ward:'шкаф',stairs:'лестница'})[h.t])+' · вернётся половина':'Наведись на постройку, чтобы снести'}
  const c=BCOST[bMode];return Object.keys(c).map(k=>`<span style="color:${countItem(k)>=c[k]?'#b9e29a':'#e59a8a'}">${itemDefs[k].icon} ${countItem(k)}/${c[k]}</span>`).join(' ')}
 function bHudRender(){
  const held=slots[selected]&&slots[selected].id;
  if(!started||held!=='bplan'){bh.style.display='none';return}
  bh.style.display='flex';
- bh.innerHTML=['floor','wall','doorway','roof'].map(m=>`<button data-bm="${m}" style="background:${bMode===m?'#596b45':'#152219df'};border:${bMode===m?'2px solid #f1df79':'1px solid #a1ad98'};color:#fff;padding:7px 9px;font-size:11px;border-radius:5px">${BICON[m]} ${BNAME[m]}</button>`).join('')
+ bh.innerHTML=['floor','wall','doorway','roof','stairs'].map(m=>`<button data-bm="${m}" style="background:${bMode===m?'#596b45':'#152219df'};border:${bMode===m?'2px solid #f1df79':'1px solid #a1ad98'};color:#fff;padding:7px 9px;font-size:11px;border-radius:5px">${BICON[m]} ${BNAME[m]}</button>`).join('')
   +`<div id="bInfo" style="width:100%;text-align:center;font-size:11px;background:#101a15d9;padding:4px;border:1px solid #839078">${bInfoText()}</div>`;
  bh.querySelectorAll('[data-bm]').forEach(b=>b.onclick=()=>{bMode=b.dataset.bm;bHudRender();updUseLabel()})}
 function bOnSelect(){_bHeldPrev=undefined;updUseLabel();bHudRender()}
@@ -2484,6 +2573,10 @@ function buildTick(dt){
   const r=bCompute(bMode);
   if(r.type==='floor'){gh=bGhost('floor');gh.position.set(r.x,(r.ok?r.top:bGroundY(r.x,r.z)+.12)-.12,r.z);gh.rotation.y=0}
   else if(r.type==='wall'||r.type==='doorway'){gh=bGhost(r.type);gh.position.set(r.cx,r.ok?r.base:bGroundY(r.cx,r.cz),r.cz);gh.rotation.y=r.o===1?Math.PI/2:0}
+   else if(r.type==='stairs'){if(r.geo&&r.L){const key=[r.i,r.j,r.d,r.L,r.top].join();let g=bGhosts.stairs;
+     if(g&&g._k!==key){scene.remove(g);g=null;delete bGhosts.stairs}
+     if(!g){g=mkStairs({top:r.top,gEnd:r.gEnd,L:r.L,dx:r.dx,dz:r.dz,ex:r.ex,ez:r.ez});g._k=key;g.traverse(o=>{if(o.isMesh){o.material=bGhostMat;o.castShadow=false;o.receiveShadow=false}});g.visible=false;scene.add(g);bGhosts.stairs=g}
+     gh=g}}
   else if(r.type==='roof'){gh=bGhost('roof');const f=bFloors.get(r.i+','+r.j);gh.position.set(r.x,r.ok?r.y:(f?f.top:bGroundY(r.x,r.z)),r.z);gh.rotation.y=0}
   bGhostMat.color.setHex(r.ok?0x66ff66:0xff6666)}
  else if(held==='wardrobe'){const r=bWardTarget();gh=bGhost('ward');gh.position.set(r.x,r.y,r.z);gh.rotation.y=r.yaw;bGhostMat.color.setHex(r.ok?0x66ff66:0xff6666)}
@@ -2499,6 +2592,7 @@ function bSave(){
   f:[...bFloors.values()].map(f=>[f.i,f.j,+f.top.toFixed(3),+f.bot.toFixed(3)]),
   w:[...bWalls.values()].map(w=>[w.o,w.i,w.j,w.kind,+w.base.toFixed(3),w.door?{open:w.door.open?1:0,locked:w.door.locked?1:0,code:w.door.code,auth:w.door.auth?1:0}:0]),
   r:[...bRoofs.values()].map(r=>[r.i,r.j,+r.y.toFixed(3)]),
+   s:[...bStairs.values()].map(s=>[s.i,s.j,s.d,s.L,+s.top.toFixed(3)]),
   k:bWard.map(a=>[a.x,a.z,a.y,a.yaw,a.items,a.locked?1:0,a.code,a.auth?1:0,a.kind==='ward'?0:a.kind])}))}catch(e){}}
 function bLoad(){
  let d=null;try{d=JSON.parse(localStorage.getItem(BKEY)||'null')}catch(e){}
@@ -2507,22 +2601,25 @@ function bLoad(){
   for(const f of d.f||[])bAddFloor(f[0],f[1],f[2],f[3]);
   for(const w of d.w||[])bAddWall(w[0],w[1],w[2],w[3],w[4],w[5]||null);
   for(const r of d.r||[]){const f=bFloors.get(r[0]+','+r[1]);bAddRoof(r[0],r[1],f?f.top:r[2]-BWH)}
+   for(const s of d.s||[])bAddStairs(s[0],s[1],s[2],s[3],s[4]);
   for(const k of d.k||[])bAddWard(k[0],k[1],k[2],k[3],(k[4]||[]).filter(s=>s&&itemDefs[s.id]&&s.count>0),{locked:k[5],code:k[6],auth:k[7]},k[8]||'ward');
   shadowDirty=true}catch(e){console.warn('build load',e)}}
 bLoad();
 window.bSnap=d=>{
  window.__bSeen=1;window.__bN=(d.f||[]).length+(d.w||[]).length+(d.r||[]).length+(d.k||[]).length;
- const fk=new Set(),wk=new Set(),rk=new Set(),kk=new Set();
+ const fk=new Set(),wk=new Set(),rk=new Set(),kk=new Set(),sk=new Set();
  for(const f of d.f||[]){const k=f[0]+','+f[1];fk.add(k);if(!bFloors.has(k))bAddFloor(f[0],f[1],f[2],f[3]);bTier(bFloors.get(k),f[4])}
  for(const w of d.w||[]){const k=w[0]+','+w[1]+','+w[2];wk.add(k);let o=bWalls.get(k);if(!o)o=bAddWall(w[0],w[1],w[2],w[3],w[4],null);if(!o)continue;
   bTier(o,w[6]);const ds=w[5];if(ds){const st={open:!!ds.open,locked:!!ds.locked,code:'',auth:!!ds.auth};if(!o.door)bSetDoor(o,st);else{Object.assign(o.door,st);bApplyDoor(o)}}}
  for(const r of d.r||[]){const k=r[0]+','+r[1];rk.add(k);if(!bRoofs.has(k)){const f=bFloors.get(k);bAddRoof(r[0],r[1],f?f.top:r[2])}bTier(bRoofs.get(k),r[3])}
  const byId=new Map(bWard.map(a=>[a.id,a]));
  for(const k of d.k||[]){kk.add(k[0]);const a=byId.get(k[0]);
-  if(!a){const n=bAddWard(k[1],k[2],k[3],k[4],[],{locked:k[6],code:'',auth:k[7]},k[5]);n.id=k[0]}
-  else{a.locked=!!k[6];a.auth=!!k[7];a.m.userData.lockM.visible=a.locked}}
+  if(!a){const n=bAddWard(k[1],k[2],k[3],k[4],[],{locked:k[6],code:'',auth:k[7],on:k[8],priv:k[9]===0?0:1},k[5]);n.id=k[0]}
+  else{a.locked=!!k[6];a.auth=!!k[7];a.on=!!k[8];a.priv=k[9]!==0;bFurnVis(a);a.m.userData.lockM.visible=a.locked}}
  for(const w of [...bWalls.values()])if(!wk.has(w.o+','+w.i+','+w.j))bRemoveWall(w);
  for(const r of [...bRoofs.values()])if(!rk.has(r.i+','+r.j))bRemoveRoof(r);
+ for(const s of d.s||[]){const k=s[0]+','+s[1]+','+s[2];sk.add(k);if(!bStairs.has(k))bAddStairs(s[0],s[1],s[2],s[3],s[4])}
+ for(const s of [...bStairs.values()])if(!sk.has(s.i+','+s.j+','+s.d))bRemoveStairs(s);
  for(const a of [...bWard])if(!kk.has(a.id))bRemoveWard(a);
  for(const f of [...bFloors.values()])if(!fk.has(f.i+','+f.j))bRemoveFloor(f);
  shadowDirty=true};
@@ -3247,6 +3344,7 @@ async function connect(){
     socket.on('state',onState);
     socket.on('b:snap',d=>{if(!d||!window.bSnap)return;try{window.bSnap(d)}catch(e){console.error(e);toast('Ошибка построек: '+e.message,4000)}});
     socket.on('hit',d=>{if(d)takeHit(d.from,d)});
+    socket.on('b:furn',d=>{if(d&&window.bFurn)try{window.bFurn(d)}catch(e){}});
     socket.on('b:boom',d=>{if(d&&Number.isFinite(d.x)&&Number.isFinite(d.y)&&Number.isFinite(d.z))explode(d.x,d.y,d.z)});
     socket.on('chat',d=>{if(d&&window.ooChat)window.ooChat.add(d)});
     socket.on('gifts',d=>{
