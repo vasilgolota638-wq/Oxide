@@ -1913,6 +1913,10 @@ RECIPES.splice(1,0,
 const bFloors=new Map(),bWalls=new Map(),bRoofs=new Map(),bWard=[],bGroup=new THREE.Group();scene.add(bGroup);
 let bMode='floor',bDirty=false,bLastUse=0,_bHeldPrev,_bInfoT=0;
 const bShadow=GFX.shadow>0;
+const bOnline=()=>!!(window.BNET&&window.BNET.ok());
+const bNet=(m,cb)=>{if(window.BNET)window.BNET.emit(m,cb);else if(cb)cb(null)};
+window.__bUid=(()=>{try{let u=localStorage.getItem('oo_uid');if(!/^[0-9a-f]{32}$/.test(u||'')){u=[...crypto.getRandomValues(new Uint8Array(16))].map(b=>b.toString(16).padStart(2,'0')).join('');localStorage.setItem('oo_uid',u)}return u}catch(e){return ''}})();
+const bFail=(res,pre)=>toast((pre||'🚫 ')+(res&&res.msg||'Сервер не ответил'));
 
 // ---------- материалы и модели ----------
 const bTex=(()=>{const [c,g]=cv(128,128);g.fillStyle='#8a6840';g.fillRect(0,0,128,128);
@@ -1973,6 +1977,15 @@ function bPick(list,maxD){const[fx,fy,fz]=bDir(),c=camera.position;let best=null
  for(const e of list){const vx=e.x-c.x,vy=e.y-c.y,vz=e.z-c.z,t=vx*fx+vy*fy+vz*fz;if(t<0||t>maxD+e.r)continue;
   const d2=vx*vx+vy*vy+vz*vz-t*t;if(d2>=e.r*e.r)continue;const s=Math.sqrt(d2)/e.r+t*.02;if(s<bs){bs=s;best=e}}
  return best}
+// Линия видимости: стена/дверь между глазами и целью блокирует взаимодействие
+function bLOS(tx,ty,tz,skip,gap){
+ const c=camera.position,dx=tx-c.x,dy=ty-c.y,dz=tz-c.z,len=Math.hypot(dx,dy,dz)||1,L=len-(gap||0),ux=dx/len,uy=dy/len,uz=dz/len;
+ for(let t=.3;t<L;t+=.15){const x=c.x+ux*t,y=c.y+uy*t,z=c.z+uz*t,lc=gridCol.get(gkey(Math.floor(x/GRID),Math.floor(z/GRID)));
+  if(lc)for(const q of lc){if(q.off||(skip&&skip.includes(q)))continue;if(q.h!==undefined&&y>q.h)continue;
+   if(x>q.x0&&x<q.x1&&z>q.z0&&z<q.z1)return false}}
+ return true}
+function bPickI(maxD){const h=bPick(bInteractables(),maxD);if(!h)return null;const o=h.o;
+ return bLOS(h.x,h.y,h.z,h.t==='door'?o.cols:[o.col],h.t==='door'?0:.3)?h:null}
 const wallPos=(o,i,j)=>o===0?[i*BS,(j+.5)*BS]:[(i+.5)*BS,j*BS];
 const wallCells=(o,i,j)=>o===0?[[i,j],[i,j+1]]:[[i,j],[i+1,j]];
 const cellEdges=(i,j)=>['0,'+i+','+j,'0,'+i+','+(j-1),'1,'+i+','+j,'1,'+(i-1)+','+j];
@@ -2093,31 +2106,47 @@ const bDone=()=>{bDirty=true;shadowDirty=true;sfx('craft')};
 function bPlace(r){
  if(!r.ok){toast('🚫 '+r.msg);return}
  if(!bPay(BCOST[r.type]))return;
+ if(bOnline()){const cost=BCOST[r.type];
+  bNet(r.type==='floor'?{t:'floor',i:r.i,j:r.j,top:r.top,bot:r.bot}:r.type==='roof'?{t:'roof',i:r.i,j:r.j,y:r.y}:{t:'wall',kind:r.kind,o:r.o,i:r.i,j:r.j,base:r.base},res=>{
+   if(res&&res.ok){sfx('craft');toast('✅ '+BNAME[r.type]+' построен'+(r.type==='floor'?'':'а'),900)}
+   else{for(const k in cost)addItem(k,cost[k],true);renderHotbar();bFail(res)}});return}
  if(r.type==='floor')bAddFloor(r.i,r.j,r.top,r.bot);
  else if(r.type==='wall'||r.type==='doorway')bAddWall(r.o,r.i,r.j,r.kind,r.base);
  else if(r.type==='roof')bAddRoof(r.i,r.j,r.y);
  bDone();toast('✅ '+BNAME[r.type]+' построен'+(r.type==='floor'?'':'а'),900)}
+function bWardNet(kind,r){const it=kind==='box'?'box':'wardrobe';renderHotbar();selectSlot(selected,true);
+ bNet({t:'ward',kind,x:r.x,z:r.z,y:r.y,yaw:r.yaw},res=>{if(res&&res.ok){sfx('craft');toast(kind==='box'?'📦 Ящик поставлен':'🗄 Шкаф поставлен',1200)}
+  else{addItem(it,1,true);renderHotbar();selectSlot(selected,true);bFail(res)}})}
 function bPlaceBox(){
  const r=bWardTarget('box');if(!r.ok){toast('🚫 '+r.msg);return}
- takeItem('box',1);bAddWard(r.x,r.z,r.y,r.yaw,[],null,'box');renderHotbar();selectSlot(selected,true);bDone();toast('📦 Ящик поставлен',1200)}
+ takeItem('box',1);if(bOnline()){bWardNet('box',r);return}bAddWard(r.x,r.z,r.y,r.yaw,[],null,'box');renderHotbar();selectSlot(selected,true);bDone();toast('📦 Ящик поставлен',1200)}
 function bPlaceDoor(){
  const h=bPick(bDoorways(),7);if(!h){toast('Наведись на стену с проёмом');return}
- takeItem('door',1);bSetDoor(h.w,{});renderHotbar();selectSlot(selected,true);bDone();toast('🚪 Дверь установлена. Нажми СОБРАТЬ, чтобы открыть',2200)}
+ takeItem('door',1);if(bOnline()){renderHotbar();selectSlot(selected,true);bNet({t:'door',o:h.w.o,i:h.w.i,j:h.w.j},res=>{if(res&&res.ok){sfx('craft');toast('🚪 Дверь установлена. Нажми СОБРАТЬ, чтобы открыть',2200)}else{addItem('door',1,true);renderHotbar();selectSlot(selected,true);bFail(res)}});return}bSetDoor(h.w,{});renderHotbar();selectSlot(selected,true);bDone();toast('🚪 Дверь установлена. Нажми СОБРАТЬ, чтобы открыть',2200)}
 function bPlaceWard(){
  const r=bWardTarget();if(!r.ok){toast('🚫 '+r.msg);return}
- takeItem('wardrobe',1);bAddWard(r.x,r.z,r.y,r.yaw);renderHotbar();selectSlot(selected,true);bDone();toast('🗄 Шкаф поставлен',1200)}
+ takeItem('wardrobe',1);if(bOnline()){bWardNet('ward',r);return}bAddWard(r.x,r.z,r.y,r.yaw);renderHotbar();selectSlot(selected,true);bDone();toast('🗄 Шкаф поставлен',1200)}
 function bUseLock(){
- const h=bPick(bInteractables(),4.5);if(!h){toast('Наведись на дверь, шкаф или ящик');return}
+ const h=bPickI(4.5);if(!h){toast('Наведись на дверь, шкаф или ящик');return}
  const o=h.o,tgt=h.t==='door'?o.door:o;
  if(tgt.locked){toast('Уже заперто');return}
  bCodePanel('ЗАМОК','Придумай код из 4 цифр. Только ты сможешь открыть без ввода кода.',code=>{
   if(!countItem('lock')){toast('Замок пропал из рюкзака');return}
-  takeItem('lock',1);tgt.locked=true;tgt.code=code;tgt.auth=true;
+  takeItem('lock',1);if(bOnline()){renderHotbar();selectSlot(selected,true);bNet(h.t==='door'?{t:'lock',k:'door',o:o.o,i:o.i,j:o.j,code}:{t:'lock',k:'ward',id:o.id,code},res=>{if(res&&res.ok){sfx('craft');toast('🔒 Замок установлен. Код: '+code,3000)}else{addItem('lock',1,true);renderHotbar();selectSlot(selected,true);bFail(res)}});return}tgt.locked=true;tgt.code=code;tgt.auth=true;
   if(h.t==='door')bApplyDoor(o);else o.m.userData.lockM.visible=true;
   renderHotbar();selectSlot(selected,true);bDone();toast('🔒 Замок установлен. Код: '+code,3000)})}
+function bDemolishNet(h){
+ const o=h.o;let ref,m={};
+ if(h.t==='floor'){if(cellEdges(o.i,o.j).some(k=>bWalls.has(k))||bRoofs.has(o.i+','+o.j)){toast('Сначала убери стены и крышу');return}ref={k:'floor',i:o.i,j:o.j};m=bHalf(BCOST.floor)}
+ else if(h.t==='roof'){ref={k:'roof',i:o.i,j:o.j};m=bHalf(BCOST.roof)}
+ else if(h.t==='wall'){if(o.door&&o.door.locked&&!o.door.auth){toast('🔒 Заперто — сначала введи код');return}ref={k:'wall',o:o.o,i:o.i,j:o.j};m=bHalf(BCOST[o.kind]);if(o.door){m.door=(m.door||0)+1;if(o.door.locked)m.lock=(m.lock||0)+1}}
+ else{if(o.locked&&!o.auth){toast('🔒 Заперто — сначала введи код');return}ref={k:'ward',id:o.id};m={[o.kind==='box'?'box':'wardrobe']:1};if(o.locked)m.lock=1}
+ if(!fitsInventory(m)){toast('Рюкзак полон — освободи место');return}
+ bNet(Object.assign({t:'del'},ref),res=>{if(res&&res.ok){for(const id in m)if(m[id]>0)addItem(id,m[id],true);renderHotbar();selectSlot(selected,true);sfx('craft');toast('🗑 Снесено, возвращена часть ресурсов',1400)}else bFail(res)})}
 function bDemolish(){
  const h=bPick(bPieces(),8);if(!h){toast('Наведись на постройку');return}
  const o=h.o;
+ if(bOnline())return bDemolishNet(h);
  if(h.t==='floor'){
   if(cellEdges(o.i,o.j).some(k=>bWalls.has(k))||bRoofs.has(o.i+','+o.j)){toast('Сначала убери стены и крышу');return}
   if(!bRefund(bHalf(BCOST.floor)))return;bRemoveFloor(o)}
@@ -2133,10 +2162,18 @@ function bDemolish(){
  bDone();toast('🗑 Снесено, возвращена часть ресурсов',1400)}
 function bToggleDoor(w){
  const d=w.door;
+ if(bOnline()){
+  const go=code=>bNet({t:'toggle',o:w.o,i:w.i,j:w.j,code},res=>{if(res&&res.ok){sfx('craft');if(res.msg)toast(res.msg)}else bFail(res,'❌ ')});
+  if(!d.open&&d.locked&&!d.auth){bCodePanel('ДВЕРЬ','Введи код замка',c=>go(c));return}
+  if(d.open){const r=w.dcol;if(bPlayerIn(r.x0,r.x1,r.z0,r.z1,.5)){toast('Что-то мешает закрыть дверь');return}}
+  go();return}
  if(!d.open&&d.locked&&!d.auth){bCodePanel('ДВЕРЬ','Введи код замка',c=>{if(c===d.code){d.auth=true;d.open=true;bApplyDoor(w);bDirty=true;toast('🔓 Код верный')}else toast('❌ Неверный код')});return}
  if(d.open){const r=w.dcol;if(bPlayerIn(r.x0,r.x1,r.z0,r.z1,.5)){toast('Что-то мешает закрыть дверь');return}}
  d.open=!d.open;bApplyDoor(w);bDirty=true;sfx('craft')}
 function bOpenWard(a){
+ if(bOnline()){
+  const go=code=>bNet({t:'wopen',id:a.id,code},res=>{if(res&&res.ok){a.items=res.items||[];bWardPanel(a)}else bFail(res,'❌ ')});
+  if(a.locked&&!a.auth)bCodePanel(a.kind==='box'?'ЯЩИК':'ШКАФ','Введи код замка',c=>go(c));else go();return}
  if(a.locked&&!a.auth){bCodePanel(a.kind==='box'?'ЯЩИК':'ШКАФ','Введи код замка',c=>{if(c===a.code){a.auth=true;bDirty=true;bWardPanel(a)}else toast('❌ Неверный код')});return}
  bWardPanel(a)}
 
@@ -2153,7 +2190,7 @@ function bCodePanel(title,hint,cb){
    draw()})};
  draw()}
 function bWardPanel(a){
- {const bx=a.kind==='box';lootUI({title:bx?'ЯЩИК':'ШКАФ',items:a.items,cap:bx?8:12,compact:true,put:true,fullMsg:bx?'Ящик полон':'Шкаф полон',changed:()=>{bDirty=true}})}}
+ {const bx=a.kind==='box';lootUI({title:bx?'ЯЩИК':'ШКАФ',items:a.items,cap:bx?8:12,compact:true,put:true,fullMsg:bx?'Ящик полон':'Шкаф полон',changed:()=>{bDirty=true;if(bOnline())bNet({t:'wset',id:a.id,items:a.items.filter(Boolean)})}})}}
 
 // ---------- лут как в Rust/Oxide: окно контейнера, предметы достаются по одному ----------
 let _lootTok=0;
@@ -2244,7 +2281,7 @@ function rollCrate(){
  return lootSplit(r)}
 function nearCrate(){
  let best=null,bd=1e9;const fx=-Math.sin(player.yaw),fz=-Math.cos(player.yaw);
- for(const c of lootCrates){const dx=c.x-player.x,dz=c.z-player.z,d=Math.hypot(dx,dz);if(d>2.7)continue;
+ for(const c of lootCrates){const dx=c.x-player.x,dz=c.z-player.z,d=Math.hypot(dx,dz);if(d>2.7)continue;if(!bLOS(c.x,c.m.position.y+.5,c.z,null,.6))continue;
   if(d>1.4&&(dx*fx+dz*fz)/d<.3)continue;if(d<bd){bd=d;best=c}}
  return best}
 function openCrate(c){
@@ -2260,18 +2297,19 @@ setInterval(()=>{const t=Date.now();for(const c of lootCrates)if(c.respawn&&t>=c
 // ---------- использование (кнопка СОБРАТЬ / E) ----------
 function bUse(){
  const it=slots[selected],id=it&&it.id,now=performance.now();
+ if(window.__bSeen&&!bOnline()&&['bplan','door','wardrobe','box','lock'].includes(id)){toast('🌐 Нет связи с сервером — стройка недоступна');return true}
  if(id==='bplan'){if(now-bLastUse<250)return true;bLastUse=now;if(bMode==='del')bDemolish();else bPlace(bCompute(bMode));return true}
  if(id==='door'){if(now-bLastUse<250)return true;bLastUse=now;bPlaceDoor();return true}
  if(id==='wardrobe'){if(now-bLastUse<250)return true;bLastUse=now;bPlaceWard();return true}
  if(id==='box'){if(now-bLastUse<250)return true;bLastUse=now;bPlaceBox();return true}
  if(id==='lock'){if(now-bLastUse<250)return true;bLastUse=now;bUseLock();return true}
- const h=bPick(bInteractables(),3.8);
+ const h=bPickI(3.8);
  if(h){if(now-bLastUse<350)return true;bLastUse=now;if(h.t==='door')bToggleDoor(h.o);else bOpenWard(h.o);return true}
  return false}
 function bPrompt(){
  const id=slots[selected]&&slots[selected].id;if(id==='bplan'||id==='door'||id==='wardrobe'||id==='box'||id==='lock')return'';
  if(!bWalls.size&&!bWard.length)return'';
- const h=bPick(bInteractables(),3.8);if(!h)return'';
+ const h=bPickI(3.8);if(!h)return'';
  if(h.t==='door'){const d=h.o.door;return d.open?'🚪 СОБРАТЬ — закрыть дверь':(d.locked&&!d.auth?'🔒 СОБРАТЬ — ввести код':'🚪 СОБРАТЬ — открыть дверь')}
  return h.o.locked&&!h.o.auth?'🔒 СОБРАТЬ — ввести код':(h.o.kind==='box'?'📦 СОБРАТЬ — открыть ящик':'🗄 СОБРАТЬ — открыть шкаф')}
 
@@ -2312,7 +2350,7 @@ function buildTick(dt){
 
 // ---------- сохранение / загрузка построек ----------
 function bSave(){
- try{localStorage.setItem(BKEY,JSON.stringify({
+ if(bOnline())return;try{localStorage.setItem(BKEY,JSON.stringify({
   f:[...bFloors.values()].map(f=>[f.i,f.j,+f.top.toFixed(3),+f.bot.toFixed(3)]),
   w:[...bWalls.values()].map(w=>[w.o,w.i,w.j,w.kind,+w.base.toFixed(3),w.door?{open:w.door.open?1:0,locked:w.door.locked?1:0,code:w.door.code,auth:w.door.auth?1:0}:0]),
   r:[...bRoofs.values()].map(r=>[r.i,r.j,+r.y.toFixed(3)]),
@@ -2327,6 +2365,27 @@ function bLoad(){
   for(const k of d.k||[])bAddWard(k[0],k[1],k[2],k[3],(k[4]||[]).filter(s=>s&&itemDefs[s.id]&&s.count>0),{locked:k[5],code:k[6],auth:k[7]},k[8]||'ward');
   shadowDirty=true}catch(e){console.warn('build load',e)}}
 bLoad();
+window.bSnap=d=>{
+ window.__bSeen=1;
+ const fk=new Set(),wk=new Set(),rk=new Set(),kk=new Set();
+ for(const f of d.f||[]){const k=f[0]+','+f[1];fk.add(k);if(!bFloors.has(k))bAddFloor(f[0],f[1],f[2],f[3])}
+ for(const w of d.w||[]){const k=w[0]+','+w[1]+','+w[2];wk.add(k);let o=bWalls.get(k);if(!o)o=bAddWall(w[0],w[1],w[2],w[3],w[4],null);if(!o)continue;
+  const ds=w[5];if(ds){const st={open:!!ds.open,locked:!!ds.locked,code:'',auth:!!ds.auth};if(!o.door)bSetDoor(o,st);else{Object.assign(o.door,st);bApplyDoor(o)}}}
+ for(const r of d.r||[]){const k=r[0]+','+r[1];rk.add(k);if(!bRoofs.has(k)){const f=bFloors.get(k);bAddRoof(r[0],r[1],f?f.top:r[2])}}
+ const byId=new Map(bWard.map(a=>[a.id,a]));
+ for(const k of d.k||[]){kk.add(k[0]);const a=byId.get(k[0]);
+  if(!a){const n=bAddWard(k[1],k[2],k[3],k[4],[],{locked:k[6],code:'',auth:k[7]},k[5]);n.id=k[0]}
+  else{a.locked=!!k[6];a.auth=!!k[7];a.m.userData.lockM.visible=a.locked}}
+ for(const w of [...bWalls.values()])if(!wk.has(w.o+','+w.i+','+w.j))bRemoveWall(w);
+ for(const r of [...bRoofs.values()])if(!rk.has(r.i+','+r.j))bRemoveRoof(r);
+ for(const a of [...bWard])if(!kk.has(a.id))bRemoveWard(a);
+ for(const f of [...bFloors.values()])if(!fk.has(f.i+','+f.j))bRemoveFloor(f);
+ shadowDirty=true};
+window.bOnConnect=()=>{
+ const hello=()=>window.BNET.emit({t:'hello'},()=>{});
+ let d=null;try{if(!localStorage.getItem('oo_bimp')){d=JSON.parse(localStorage.getItem(BKEY)||'null')}}catch(e){}
+ if(d&&((d.f&&d.f.length)||(d.k&&d.k.length))){window.BNET.emit({t:'import',d},res=>{if(res&&res.ok){try{localStorage.setItem('oo_bimp','1')}catch(e){}}hello()});return}
+ hello()};
 setInterval(()=>{if(bDirty){bDirty=false;bSave()}},1500);
 addEventListener('pagehide',()=>{if(bDirty){bDirty=false;bSave()}});
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&bDirty){bDirty=false;bSave()}});
@@ -2571,6 +2630,7 @@ setInterval(refreshCount,500);
 document.addEventListener('contextmenu',e=>{if(!/INPUT|TEXTAREA/.test(e.target.tagName))e.preventDefault()});
 document.addEventListener('selectstart',e=>{if(!/INPUT|TEXTAREA/.test(e.target.tagName))e.preventDefault()});
 let socket=null,myId=null;
+window.BNET={ok:()=>!!(socket&&socket.connected),emit:(m,cb)=>{if(!socket||!socket.connected){if(cb)cb(null);return}socket.timeout(4000).emit('b:act',m,(err,res)=>{if(cb)cb(err?null:res)})}};
 
 const SHIRTS=[0x6f8a4f,0x8a4f4f,0x4f6a8a,0x8a7a4f,0x6a4f8a,0x4f8a7f,0x9a6a3a,0x5a5f66];
 function hashStr(s){let h=0;for(let i=0;i<s.length;i++)h=(h*31+s.charCodeAt(i))|0;return Math.abs(h)}
@@ -2779,7 +2839,7 @@ function nearBagI(){
   for(const v of bagView){
     if(takenBags[v.id]||claimedBags[v.id])continue;
     const dx=v.x-player.x,dz=v.z-player.z,d=dx*dx+dz*dz;
-    if(d<bd){bd=d;best=v}
+    if(d<bd&&bLOS(v.x,bGroundY(v.x,v.z)+.4,v.z,null,.3)){bd=d;best=v}
   }
   return best;
 }
@@ -2859,11 +2919,12 @@ async function connect(){
     const io=mod.io||mod.default;
     // с http(s) страницы подключаемся к тому же серверу; из файла — к localhost
     const url=location.protocol.startsWith('http')?undefined:'http://localhost:3000';
-    socket=io(url,{transports:['websocket','polling']});
-    socket.on('connect',()=>{myId=socket.id;setStat('🌐 подключено')});
+    socket=io(url,{transports:['websocket','polling'],auth:{uid:window.__bUid}});
+    socket.on('connect',()=>{myId=socket.id;setStat('🌐 подключено');if(window.bOnConnect)window.bOnConnect()});
     socket.on('disconnect',()=>{setStat('🌐 офлайн');for(const id in others)dropRemote(id)});
     socket.on('connect_error',()=>setStat('🌐 нет сервера'));
     socket.on('state',onState);
+    socket.on('b:snap',d=>{if(d&&window.bSnap)window.bSnap(d)});
     socket.on('hit',d=>{if(d)takeHit(d.from,d)});
     socket.on('gifts',d=>{
       if(!d)return;
