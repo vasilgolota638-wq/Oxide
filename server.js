@@ -283,7 +283,7 @@ function changed() {
     socket.on('me', d => { if (d && num(d.x) && num(d.z)) P[socket.id] = { x: d.x, z: d.z }; });
     socket.on('b:act', (m, cb) => {
       cb = typeof cb === 'function' ? cb : () => {};
-      try { cb(act(socket, m)); } catch (e) { console.warn('[build]', e); cb({ ok: false, msg: 'Ошибка сервера' }); }
+      try { const r = act(socket, m); if (m && m.t !== 'hello' && m.t !== 'wset') console.log('[build]', m.t, r && r.ok ? 'ok' : 'FAIL ' + (r && r.msg), socket.uid.slice(0, 6)); cb(r); } catch (e) { console.warn('[build]', e); cb({ ok: false, msg: 'Ошибка сервера' }); }
     });
     socket.on('disconnect', () => { delete P[socket.id]; });
   });

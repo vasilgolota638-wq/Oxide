@@ -2404,7 +2404,7 @@ function bLoad(){
   shadowDirty=true}catch(e){console.warn('build load',e)}}
 bLoad();
 window.bSnap=d=>{
- window.__bSeen=1;
+ window.__bSeen=1;window.__bN=(d.f||[]).length+(d.w||[]).length+(d.r||[]).length+(d.k||[]).length;
  const fk=new Set(),wk=new Set(),rk=new Set(),kk=new Set();
  for(const f of d.f||[]){const k=f[0]+','+f[1];fk.add(k);if(!bFloors.has(k))bAddFloor(f[0],f[1],f[2],f[3])}
  for(const w of d.w||[]){const k=w[0]+','+w[1]+','+w[2];wk.add(k);let o=bWalls.get(k);if(!o)o=bAddWall(w[0],w[1],w[2],w[3],w[4],null);if(!o)continue;
@@ -2424,6 +2424,7 @@ window.bOnConnect=()=>{
  let d=null;try{if(!localStorage.getItem('oo_bimp')){d=JSON.parse(localStorage.getItem(BKEY)||'null')}}catch(e){}
  if(d&&((d.f&&d.f.length)||(d.k&&d.k.length))){window.BNET.emit({t:'import',d},res=>{if(res&&res.ok){try{localStorage.setItem('oo_bimp','1')}catch(e){}}hello()});return}
  hello()};
+setInterval(()=>{if(bOnline())window.BNET.emit({t:'hello'},()=>{})},5000);
 setInterval(()=>{if(bDirty){bDirty=false;bSave()}},1500);
 addEventListener('pagehide',()=>{if(bDirty){bDirty=false;bSave()}});
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&bDirty){bDirty=false;bSave()}});
@@ -2664,7 +2665,7 @@ function refreshCount(){
   let n=Object.keys(lastAll).length;
   if(started&&!lastAll[myId])n++;
   if(!started&&lastAll[myId])n--;
-  setStat('🌐 онлайн: '+Math.max(0,n));
+  setStat('🌐 онлайн: '+Math.max(0,n)+(window.__bN!==undefined?' · 🏗'+window.__bN:' · 🏗?'));
 }
 setInterval(refreshCount,500);
 document.addEventListener('contextmenu',e=>{if(!/INPUT|TEXTAREA/.test(e.target.tagName))e.preventDefault()});
@@ -2964,7 +2965,7 @@ async function connect(){
     socket.on('disconnect',()=>{setStat('🌐 офлайн');for(const id in others)dropRemote(id)});
     socket.on('connect_error',()=>setStat('🌐 нет сервера'));
     socket.on('state',onState);
-    socket.on('b:snap',d=>{if(d&&window.bSnap)window.bSnap(d)});
+    socket.on('b:snap',d=>{if(!d||!window.bSnap)return;try{window.bSnap(d)}catch(e){console.error(e);toast('Ошибка построек: '+e.message,4000)}});
     socket.on('hit',d=>{if(d)takeHit(d.from,d)});
     socket.on('gifts',d=>{
       if(!d)return;
