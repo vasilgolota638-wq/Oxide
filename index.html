@@ -517,7 +517,7 @@ function addRock(x,z,s=1,ore){
  objects.push(o);
 }
 const stumpGeo=trunkGeo(.28,.42,.45,8,1,0,.4);
-function addStump(p,s){const m=new THREE.Mesh(stumpGeo,barkMat);m.scale.setScalar(s);m.position.copy(p);m.castShadow=m.receiveShadow=true;scene.add(m)}
+function addStump(p,s){const m=new THREE.Mesh(stumpGeo,barkMat);m.scale.setScalar(s);m.position.copy(p);m.castShadow=m.receiveShadow=true;scene.add(m);return m}
 
 const placed=[];const freeSpot=(x,z,d)=>{for(const p of placed)if((p[0]-x)**2+(p[1]-z)**2<d*d)return false;return true};
 for(let i=0,NT=Math.round(460*ISLAND_K*ISLAND_K*.75);i<NT;i++){
@@ -1164,7 +1164,7 @@ function rocketBoom(q){
  for(const f of bFloors.values()){const d=dist(f.i*BS,f.j*BS,1.5,1.5);if(d<bd&&q.y>f.bot-.6&&q.y<f.top+.6){bd=d;best={k:'floor',i:f.i,j:f.j,f}}}
  if(!best)return;
  const say={wall:'💥 Стена разрушена',roof:'💥 Потолок разрушен',floor:'💥 Фундамент разрушен'}[best.k];
- if(bOnline()){bNet({t:'boom',k:best.k,o:best.o,i:best.i,j:best.j,x:q.x,y:q.y,z:q.z},res=>{if(res&&res.ok)toast(say,1200);else if(res&&res.msg)toast('🚫 '+res.msg)});return}
+ if(bOnline()){bNet({t:'boom',k:best.k,o:best.o,i:best.i,j:best.j,x:q.x,y:q.y,z:q.z},res=>{if(res&&res.ok)toast(res.gone?say:'💥 Попадание: '+res.hit+'/'+res.need,1200);else if(res&&res.msg)toast('🚫 '+res.msg)});return}
  if(best.k==='wall')bRemoveWall(best.w);else if(best.k==='roof')bRemoveRoof(best.r);else bRemoveFloor(best.f);
  bDone();toast(say,1200)
 }
@@ -1395,6 +1395,10 @@ function nearest(){
    if(d<bd&&(dx*fx+dy*fy+dz*fz)/(d||1)>.35){best=o;bd=d}}}
  return best;
 }
+const brokenQ=[];
+setInterval(()=>{const t=performance.now();for(let i=brokenQ.length-1;i>=0;i--){const q=brokenQ[i],o=q.o;if(t<q.t)continue;
+ if(started&&Math.hypot(player.x-o.mesh.position.x,player.z-o.mesh.position.z)<o.radius+1.6)continue;
+ o.alive=true;o.hp=10;if(o.stump){scene.remove(o.stump);o.stump=null}brokenQ.splice(i,1);_idirty=true;shadowDirty=true}},5000);
 function gather(){
  const it=slots[selected],def=it&&itemDefs[it.id];
  if(!def||def.type!=='tool'){toast('Выбери топор или кирку в быстром слоте');return}
@@ -1410,7 +1414,7 @@ function gather(){
   else if(o.ore==='iron')addItem('ironore',30,true);
    else if(o.ore==='sulfur')addItem('sulfurore',20,true);
    else{addItem('stone',50,true);if(def.ore)addItem('metal',def.ore,true)}
-  refresh();o.alive=false;_idirty=true;shadowDirty=true;if(o.type==='tree')addStump(o.mesh.position,o.s);
+  refresh();o.alive=false;_idirty=true;shadowDirty=true;if(o.type==='tree')o.stump=addStump(o.mesh.position,o.s);brokenQ.push({o,t:performance.now()+(o.type==='tree'?600000:o.ore?1200000:900000)});
  }
  if(o.type==='tree')toast(o.hp<=0?'Дерево сломано: +50 дерева'+(gotCloth?', +ткань':''):'Удар по дереву ('+Math.max(0,Math.round(10-o.hp))+'/10)');
  else if(o.ore)toast(o.hp<=0?(o.ore==='iron'?'Железо добыто: +30 железной руды':'Сера добыта: +20 серной руды'):(o.ore==='iron'?'Удар по железу':'Удар по сере')+' ('+Math.max(0,Math.round(10-o.hp))+'/10)');
@@ -1966,7 +1970,7 @@ itemDefs.bplan={name:'План строительства',short:'План',icon
 itemDefs.door={name:'Дверь',short:'Дверь',icon:'🚪',stack:5,type:'build',desc:'Ставится в стену с проёмом'};
 itemDefs.box={name:'Ящик',short:'Ящик',icon:'📦',stack:5,type:'build',desc:'Хранилище на 8 ячеек. Ставится на пол в доме. Можно запереть замком'};
 itemDefs.lock={name:'Кодовый замок',short:'Замок',icon:'🔒',stack:5,type:'build',desc:'Наведись на дверь, шкаф или ящик и задай код из 4 цифр'};
-itemDefs.mallet={name:'Киянка',short:'Киянка',icon:'⚒️',stack:1,type:'build',desc:'Держи в руке и жми СОБРАТЬ: сносит постройки и забирает ящики, шкафы и печки'};
+itemDefs.mallet={name:'Киянка',short:'Киянка',icon:'⚒️',stack:1,type:'build',desc:'Держи в руке и жми СОБРАТЬ: сносит постройки и забирает ящики, шкафы и печки. Кнопка режима слева: улучшение пола, стен и потолка до камня (40 камня) и металла (20 металла)'};
 itemDefs.furnace={name:'Печка',short:'Печка',icon:'🔥',stack:3,type:'build',desc:'Жарит сырое мясо: положи мясо и дерево внутрь. Можно запереть замком'};
 itemDefs.cooked={name:'Жареное мясо',icon:'🍖',stack:100,type:'food',heal:50,desc:'Восстанавливает 50 здоровья'};
 itemDefs.wardrobe={name:'Шкаф',short:'Шкаф',icon:'🗄️',stack:3,type:'build',desc:'Хранилище на 12 ячеек. Можно запереть замком'};
@@ -2013,6 +2017,11 @@ function mkDoor(){const p=new THREE.Group();p.position.set(-.75,0,0);
  bBox(p,1.46,2.06,.07,.75,1.04,0,bMatDoor);bBox(p,1.3,.07,.09,.75,.55,0,bMatDark);bBox(p,1.3,.07,.09,.75,1.55,0,bMatDark);
  bBox(p,.05,.05,.14,1.3,1.0,0,bMatIron);
  const l=bBox(p,.11,.15,.06,1.28,1.2,.06,bMatIron);l.visible=false;p.userData.lockM=l;return p}
+const bTierStone=bMatWood.clone(),bTierMetal=bMatWood.clone();
+bTierStone.map=null;bTierStone.color.set(0x8d8f91);bTierStone.roughness=.95;bTierStone.needsUpdate=true;
+bTierMetal.map=null;bTierMetal.color.set(0x8fa0b2);bTierMetal.metalness=.6;bTierMetal.roughness=.45;bTierMetal.needsUpdate=true;
+const TIERMATS=[bMatWood,bTierStone,bTierMetal];
+function bTier(r,t){t=t|0;if(!r||(r.tier||0)===t)return;r.tier=t;r.m.traverse(c=>{if(c.isMesh&&TIERMATS.includes(c.material))c.material=TIERMATS[t]});shadowDirty=true}
 function mkRoof(){const g=new THREE.Group();bBox(g,BS-.02,.18,BS-.02,0,BWH+.09,0,bMatWood);return g}
 function mkBox(){const g=new THREE.Group();
  bBox(g,.9,.62,.9,0,.31,0,bMatWard);
@@ -2226,7 +2235,14 @@ function bDemolishNet(h){
  else{if(o.locked&&!o.auth){toast('🔒 Заперто — сначала введи код');return}ref={k:'ward',id:o.id};m={[bItemOf(o.kind)]:1};if(o.locked)m.lock=1}
  if(!fitsInventory(m)){toast('Рюкзак полон — освободи место');return}
  bNet(Object.assign({t:'del'},ref),res=>{if(res&&res.ok){for(const id in m)if(m[id]>0)addItem(id,m[id],true);renderHotbar();selectSlot(selected,true);sfx('craft');toast('🗑 Снесено, возвращена часть ресурсов',1400)}else bFail(res)})}
+function bUpgrade(){
+ const h=bPick(bPieces(),8);if(!h||h.t==='ward'){toast('Наведись на пол, стену или потолок');return}
+ const o=h.o,t=o.tier||0;if(t>=2){toast('Уже металл — это максимум');return}
+ if(!bOnline()){toast('Улучшение работает только онлайн');return}
+ const cost=t===0?{stone:40}:{metal:20};if(!bPay(cost))return;
+ bNet({t:'up',k:h.t,o:o.o,i:o.i,j:o.j},res=>{if(res&&res.ok){sfx('craft');toast(t===0?'🪨 Улучшено до камня':'🔩 Улучшено до металла',1400)}else{for(const k in cost)addItem(k,cost[k],true);renderHotbar();bFail(res)}})}
 function bDemolish(){
+ if(window.__mUp)return bUpgrade();
  const h=bPick(bPieces(),8);if(!h){toast('Наведись на постройку');return}
  const o=h.o;
  if(bOnline())return bDemolishNet(h);
@@ -2433,7 +2449,7 @@ const bh=document.createElement('div');bh.id='buildHud';
 bh.style.cssText='position:absolute;left:50%;bottom:76px;transform:translateX(-50%);display:none;flex-wrap:wrap;justify-content:center;gap:5px;max-width:92%;pointer-events:auto;z-index:5';
 document.querySelector('#hud').appendChild(bh);
 function updUseLabel(){const id=slots[selected]&&slots[selected].id;
- const L={bplan:bMode==='del'?'🗑 СНЕСТИ':'🔨 ПОСТРОИТЬ',door:'🚪 ПОСТАВИТЬ',wardrobe:'🗄 ПОСТАВИТЬ',box:'📦 ПОСТАВИТЬ',lock:'🔒 ЗАМОК',furnace:'🔥 ПОСТАВИТЬ',mallet:'⚒️ СНЕСТИ / ЗАБРАТЬ'}[id];if(L)useBtnEl.textContent=L}
+ const L={bplan:bMode==='del'?'🗑 СНЕСТИ':'🔨 ПОСТРОИТЬ',door:'🚪 ПОСТАВИТЬ',wardrobe:'🗄 ПОСТАВИТЬ',box:'📦 ПОСТАВИТЬ',lock:'🔒 ЗАМОК',furnace:'🔥 ПОСТАВИТЬ',mallet:window.__mUp?'⬆ УЛУЧШИТЬ':'⚒️ СНЕСТИ / ЗАБРАТЬ'}[id];if(L)useBtnEl.textContent=L}
 function bInfoText(){
  if(bMode==='del'){const h=bPick(bPieces(),8);return h?'Цель: '+(h.t==='ward'&&h.o.kind==='box'?'ящик':({floor:'пол',wall:'стена',roof:'крыша',ward:'шкаф'})[h.t])+' · вернётся половина':'Наведись на постройку, чтобы снести'}
  const c=BCOST[bMode];return Object.keys(c).map(k=>`<span style="color:${countItem(k)>=c[k]?'#b9e29a':'#e59a8a'}">${itemDefs[k].icon} ${countItem(k)}/${c[k]}</span>`).join(' ')}
@@ -2484,10 +2500,10 @@ bLoad();
 window.bSnap=d=>{
  window.__bSeen=1;window.__bN=(d.f||[]).length+(d.w||[]).length+(d.r||[]).length+(d.k||[]).length;
  const fk=new Set(),wk=new Set(),rk=new Set(),kk=new Set();
- for(const f of d.f||[]){const k=f[0]+','+f[1];fk.add(k);if(!bFloors.has(k))bAddFloor(f[0],f[1],f[2],f[3])}
+ for(const f of d.f||[]){const k=f[0]+','+f[1];fk.add(k);if(!bFloors.has(k))bAddFloor(f[0],f[1],f[2],f[3]);bTier(bFloors.get(k),f[4])}
  for(const w of d.w||[]){const k=w[0]+','+w[1]+','+w[2];wk.add(k);let o=bWalls.get(k);if(!o)o=bAddWall(w[0],w[1],w[2],w[3],w[4],null);if(!o)continue;
-  const ds=w[5];if(ds){const st={open:!!ds.open,locked:!!ds.locked,code:'',auth:!!ds.auth};if(!o.door)bSetDoor(o,st);else{Object.assign(o.door,st);bApplyDoor(o)}}}
- for(const r of d.r||[]){const k=r[0]+','+r[1];rk.add(k);if(!bRoofs.has(k)){const f=bFloors.get(k);bAddRoof(r[0],r[1],f?f.top:r[2])}}
+  bTier(o,w[6]);const ds=w[5];if(ds){const st={open:!!ds.open,locked:!!ds.locked,code:'',auth:!!ds.auth};if(!o.door)bSetDoor(o,st);else{Object.assign(o.door,st);bApplyDoor(o)}}}
+ for(const r of d.r||[]){const k=r[0]+','+r[1];rk.add(k);if(!bRoofs.has(k)){const f=bFloors.get(k);bAddRoof(r[0],r[1],f?f.top:r[2])}bTier(bRoofs.get(k),r[3])}
  const byId=new Map(bWard.map(a=>[a.id,a]));
  for(const k of d.k||[]){kk.add(k[0]);const a=byId.get(k[0]);
   if(!a){const n=bAddWard(k[1],k[2],k[3],k[4],[],{locked:k[6],code:'',auth:k[7]},k[5]);n.id=k[0]}
@@ -3070,6 +3086,12 @@ connect();
  for(const ev of ['keydown','keyup','keypress'])inp.addEventListener(ev,e=>{e.stopPropagation();if(ev==='keydown'){if(e.key==='Enter')send();else if(e.key==='Escape')close()}});
  window.ooChat={add(d){const m=document.createElement('div'),n=document.createElement('b');m.className='m';n.textContent=String(d.n||'игрок').slice(0,24)+': ';m.append(n,document.createTextNode(String(d.t||'').slice(0,120)));list.appendChild(m);
   while(list.children.length>7)list.firstChild.remove();setTimeout(()=>m.remove(),20000)}}}
+
+// кнопка режима киянки: снос / улучшение
+{const b=document.createElement('button');b.style.cssText='position:fixed;left:8px;bottom:190px;z-index:60;display:none;padding:9px 12px;border:0;border-radius:10px;background:rgba(0,0,0,.6);color:#fff;font:600 13px system-ui,sans-serif';document.body.appendChild(b);
+ const paint=()=>{b.textContent=window.__mUp?'⬆ Режим: УЛУЧШЕНИЕ':'🗑 Режим: СНОС'};paint();
+ b.onclick=()=>{window.__mUp=!window.__mUp;paint();selectSlot(selected,true)};
+ setInterval(()=>{const it=slots[selected];b.style.display=(started&&it&&it.id==='mallet')?'block':'none'},250)}
 
 // отправка своей позиции ~15 раз в секунду
 setInterval(()=>{

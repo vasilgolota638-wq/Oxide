@@ -245,9 +245,26 @@ function act(sock, m) {
       if (!tbl[key]) return no('Нет такой детали');
       if (!near(sock, cx, cz, 200)) return no('Слишком далеко');
       if (Math.hypot(m.x - cx, m.z - cz) > 4) return no('Мимо');
-      delete tbl[key]; changed();
+      const p = tbl[key], need = [1, 2, 4][p.tier | 0] || 1;   // дерево 1 ракета, камень 2, металл 4
+      p.hit = (p.hit | 0) + 1;
       if (num(m.y)) sock.broadcast.emit('b:boom', { x: m.x, y: m.y, z: m.z });
-      return { ok: true };
+      if (p.hit >= need) { delete tbl[key]; changed(); return { ok: true, gone: 1 }; }
+      dirty(); return { ok: true, hit: p.hit, need };
+    }
+
+    case 'up': {                           // киянка: улучшение своей детали (дерево → камень → металл)
+      let tbl, key, cx, cz;
+      if (m.k === 'floor' || m.k === 'roof') {
+        if (!int(m.i) || !int(m.j)) return no('Ошибка');
+        tbl = m.k === 'floor' ? S.floors : S.roofs; key = m.i + ',' + m.j; cx = m.i * BS; cz = m.j * BS;
+      } else if (m.k === 'wall') {
+        if (!(m.o === 0 || m.o === 1) || !int(m.i) || !int(m.j)) return no('Ошибка');
+        tbl = S.walls; key = m.o + ',' + m.i + ',' + m.j; [cx, cz] = wpos(m.o, m.i, m.j);
+      } else return no('Ошибка');
+      const p = tbl[key]; if (!p) return no('Нет такой детали'); if (p.own !== uid) return no('Это не твоя постройка');
+      if (!near(sock, cx, cz, 14)) return no('Слишком далеко');
+      if ((p.tier | 0) >= 2) return no('Уже металл');
+      p.tier = (p.tier | 0) + 1; p.hit = 0; changed(); return { ok: true, tier: p.tier };
     }
 
     case 'del': {
@@ -282,9 +299,9 @@ function act(sock, m) {
 let bt = null;
 function snap(uid) {
   return {
-    f: Object.values(S.floors).map(f => [f.i, f.j, f.top, f.bot]),
-    w: Object.values(S.walls).map(w => [w.o, w.i, w.j, w.kind, w.base, w.door ? { open: w.door.open ? 1 : 0, locked: w.door.locked ? 1 : 0, auth: (!w.door.locked || w.door.auth.includes(uid)) ? 1 : 0 } : 0]),
-    r: Object.values(S.roofs).map(r => [r.i, r.j, r.y]),
+    f: Object.values(S.floors).map(f => [f.i, f.j, f.top, f.bot, f.tier | 0]),
+    w: Object.values(S.walls).map(w => [w.o, w.i, w.j, w.kind, w.base, w.door ? { open: w.door.open ? 1 : 0, locked: w.door.locked ? 1 : 0, auth: (!w.door.locked || w.door.auth.includes(uid)) ? 1 : 0 } : 0, w.tier | 0]),
+    r: Object.values(S.roofs).map(r => [r.i, r.j, r.y, r.tier | 0]),
     k: Object.values(S.wards).map(a => [a.id, a.x, a.z, a.y, a.yaw, a.kind, a.locked ? 1 : 0, (!a.locked || a.auth.includes(uid)) ? 1 : 0])
   };
 }
