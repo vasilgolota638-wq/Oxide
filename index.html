@@ -2550,13 +2550,21 @@ mkHeld('wardrobe',g=>{hB(g,.3,.5,.2,0x6a4a2c,0,.12,0);hB(g,.012,.46,.21,DWOOD,0,
 // ================== РЕАЛИСТИЧНЫЕ МОДЕЛИ В РУКАХ (оружие, инструменты, перчатки) ==================
 {
 const SM=(o)=>new THREE.MeshStandardMaterial(o);
-const steel=SM({color:0x8d949b,roughness:.28,metalness:.75}),blued=SM({color:0x2c3036,roughness:.35,metalness:.7}),darkM=SM({color:0x181a1d,roughness:.6,metalness:.4}),
+const hWood=SM({map:woodTex,color:0xd0a070,roughness:.8}),steel=SM({color:0x8d949b,roughness:.28,metalness:.75}),blued=SM({color:0x2c3036,roughness:.35,metalness:.7}),darkM=SM({color:0x181a1d,roughness:.6,metalness:.4}),
  brass=SM({color:0xc9a24a,roughness:.3,metalness:.8}),polymer=SM({color:0x1f2124,roughness:.8,metalness:.05}),
  gWood=SM({map:woodTex,color:0xc89a62,roughness:.6}),gWoodD=SM({map:woodTex,color:0x8a5a34,roughness:.65}),
  rope=SM({map:ropeTex,roughness:1}),leather=SM({color:0x4a3322,roughness:.9}),rustM=SM({map:stoneAxeMat.map,color:0x9a7a62,roughness:.7,metalness:.4}),
  glove=SM({color:0x2f3328,roughness:.95}),sleeve=SM({color:0x56613f,roughness:1}),red=SM({color:0xb02a1a,roughness:.5}),olive=SM({color:0x4b5320,roughness:.55,metalness:.4});
-const b=(g,w,h,d,m,x,y,z,rx=0,ry=0,rz=0)=>{const o=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),m);o.position.set(x,y,z);o.rotation.set(rx,ry,rz);g.add(o);return o};
-const c=(g,rt,rb,h,m,x,y,z,rx=0,ry=0,rz=0,sg=14)=>{const o=new THREE.Mesh(new THREE.CylinderGeometry(rt,rb,h,sg),m);o.position.set(x,y,z);o.rotation.set(rx,ry,rz);g.add(o);return o};
+const _rb={};
+const b=(g,w,h,d,m,x,y,z,rx=0,ry=0,rz=0)=>{ // скруглённый «бокс» со скошенными гранями вместо острого куба
+ const k=[w,h,d].join('|');let ge=_rb[k];
+ if(!ge){const bv=Math.min(w,h,d)*.3,iw=Math.max(.0005,w-2*bv),ih=Math.max(.0005,h-2*bv),r=Math.min(iw,ih)*.35,sx=-iw/2,sy=-ih/2,s=new THREE.Shape();
+  s.moveTo(sx+r,sy);s.lineTo(sx+iw-r,sy);s.quadraticCurveTo(sx+iw,sy,sx+iw,sy+r);s.lineTo(sx+iw,sy+ih-r);s.quadraticCurveTo(sx+iw,sy+ih,sx+iw-r,sy+ih);
+  s.lineTo(sx+r,sy+ih);s.quadraticCurveTo(sx,sy+ih,sx,sy+ih-r);s.lineTo(sx,sy+r);s.quadraticCurveTo(sx,sy,sx+r,sy);
+  ge=new THREE.ExtrudeGeometry(s,{depth:Math.max(.0005,d-2*bv),bevelEnabled:true,bevelSize:bv,bevelThickness:bv,bevelSegments:2,curveSegments:3});
+  ge.translate(0,0,-(d-2*bv)/2);ge.computeVertexNormals();_rb[k]=ge}
+ const o=new THREE.Mesh(ge,m);o.position.set(x,y,z);o.rotation.set(rx,ry,rz);g.add(o);return o};
+const c=(g,rt,rb,h,m,x,y,z,rx=0,ry=0,rz=0,sg=24)=>{const o=new THREE.Mesh(new THREE.CylinderGeometry(rt,rb,h,sg),m);o.position.set(x,y,z);o.rotation.set(rx,ry,rz);g.add(o);return o};
 const cone=(g,r,h,m,x,y,z,rx=0,ry=0,rz=0)=>{const o=new THREE.Mesh(new THREE.ConeGeometry(r,h,10),m);o.position.set(x,y,z);o.rotation.set(rx,ry,rz);g.add(o);return o};
 const ex=(g,pts,d,m,x,y,z,rx=0,ry=0,rz=0,bev=.006)=>{const s=new THREE.Shape();pts.forEach((p,i)=>i?s.lineTo(p[0],p[1]):s.moveTo(p[0],p[1]));s.closePath();
  const ge=new THREE.ExtrudeGeometry(s,{depth:d,bevelEnabled:true,bevelSize:bev,bevelThickness:bev,bevelSegments:1});ge.translate(0,0,-d/2);
@@ -2575,7 +2583,7 @@ const remake=(id,fn,ranged,mz)=>{const o=heldGroups[id];if(o&&o!==heldAxe)camera
 // инструмент: резная рукоять с текстурой дерева, обмотка, рука
 function tool2(g,L,fn,knob){
  const m=new THREE.Group();m.rotation.z=-.22;m.position.y=-.02;g.add(m);
- c(m,.034,.05,L,SM({map:woodTex,color:0xd0a070,roughness:.8}),0,0,0,0,0,0,12);
+ c(m,.034,.05,L,hWood,0,0,0,0,0,0,20);
  c(m,.058,.058,.05,rope,0,-L/2+.03,0);if(knob!==false)c(m,.06,.052,.045,gWoodD,0,-L/2-.005,0);
  for(let i=0;i<5;i++)c(m,.054,.054,.018,rope,0,-L/2+.1+i*.032,0,0,0,0,12);
  hand(m,0,-L*.22,.0,-.2,0,0);
@@ -2694,6 +2702,20 @@ remake('lock',g=>{b(g,.16,.13,.07,SM({color:0xb9c0c7,roughness:.25,metalness:.85
 remake('box',g=>{b(g,.3,.24,.3,gWoodD,0,.12,0);b(g,.32,.04,.32,darkM,0,.25,0);b(g,.32,.03,.32,darkM,0,.02,0);b(g,.05,.05,.01,steel,0,.18,.16);hand(g,0,-.1,.1,-.25,0,0)});
 remake('furnace',g=>{b(g,.3,.32,.3,SM({color:0x7d807c,roughness:.95}),0,.12,0);b(g,.14,.1,.02,SM({color:0xff8a2a}),0,.1,.16);b(g,.08,.2,.08,SM({color:0x6a6c68}),.08,.36,-.06);hand(g,0,-.1,.1,-.25,0,0)});
 remake('wardrobe',g=>{b(g,.3,.5,.2,gWood,0,.12,0);b(g,.012,.46,.21,gWoodD,0,.12,0);b(g,.02,.06,.02,steel,-.03,.12,.11);b(g,.02,.06,.02,steel,.03,.12,.11);hand(g,0,-.2,.1,-.25,0,0)});
+
+// ---- реальные текстуры дерева (three.js examples) и отражения для металла: подгружаются из интернета, при ошибке остаётся запасной вид ----
+{
+ const woods=[[gWood,0xffffff],[gWoodD,0x9a6a48],[hWood,0xe0b890]],metals=[steel,blued,brass,darkM,olive,rustM];
+ const base='https://cdn.jsdelivr.net/gh/mrdoob/three.js@r160/examples/textures/';
+ const tl=new THREE.TextureLoader();tl.setCrossOrigin('anonymous');
+ const ld=(f,srgb,cb)=>tl.load(base+f,t=>{t.wrapS=t.wrapT=THREE.RepeatWrapping;t.repeat.set(1,2);if(srgb)t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=8;cb(t)},undefined,()=>{});
+ ld('hardwood2_diffuse.jpg',true,t=>{for(const[m,col]of woods){m.map=t;m.color.setHex(col);m.needsUpdate=true}});
+ ld('hardwood2_bump.jpg',false,t=>{for(const[m]of woods){m.bumpMap=t;m.bumpScale=1.2;m.needsUpdate=true}});
+ import('https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/environments/RoomEnvironment.js').then(mod=>{
+  const pm=new THREE.PMREMGenerator(renderer),env=pm.fromScene(new mod.RoomEnvironment(),.04).texture;
+  for(const mt of metals){mt.envMap=env;mt.envMapIntensity=1.0;mt.needsUpdate=true}
+ }).catch(()=>{});
+}
 try{selectSlot(selected,true)}catch(e){}
 }
 
