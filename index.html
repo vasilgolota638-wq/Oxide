@@ -995,7 +995,9 @@ const itemDefs={
  // боеприпасы
  arrow:{name:'Стрела',short:'Стрелы',icon:'🪶',stack:200},
  bullet:{name:'Патрон',short:'Патроны',icon:'🔸',stack:300},
- shell:{name:'Картечь',short:'Картечь',icon:'🟥',stack:100}
+ shell:{name:'Картечь',short:'Картечь',icon:'🟥',stack:100},
+ rocket:{name:'Ракета',short:'Ракеты',icon:'🚀',stack:10,desc:'Взрывает одну деревянную стену. Для ракетницы'},
+ rlauncher:{name:'Ракетница',short:'Ракетница',icon:'🚀',stack:1,type:'ranged',ammo:'rocket',kind:'rocket',cd:2,speed:55,pellets:1,spread:0,g:0,life:3,dmg:50,snd:'big',desc:'Стреляет ракетами. Ракета сносит одну деревянную стену'}
 };
 // Первые пять ячеек — быстрые слоты, остальные пятнадцать — рюкзак.
 // Это один общий инвентарь: предмет можно перетащить или переместить нажатием.
@@ -1041,6 +1043,10 @@ mkHeld('rifle',g=>{
  hB(g,.07,.1,.55,GUN,0,0,-.2,0,0,0,.4,.7);hC(g,.016,.016,.5,GUN,0,.03,-.68,Math.PI/2,0,0,.4,.8);
  hB(g,.05,.2,.08,DARK,0,-.15,-.2,.3);hB(g,.065,.07,.3,LWOOD,0,-.005,-.52);hB(g,.06,.13,.32,LWOOD,0,-.04,.2,.1);hB(g,.015,.05,.015,DARK,0,.1,-.9);
 },true,[0,.03,-.95]);
+mkHeld('rlauncher',g=>{
+  hC(g,.055,.055,.9,0x4a5a3a,0,.02,-.4,Math.PI/2,0,0,.5,.5);hC(g,.075,.055,.12,GUN,0,.02,-.88,Math.PI/2);
+  hB(g,.05,.13,.07,DARK,0,-.1,-.1,.2);hB(g,.06,.12,.3,LWOOD,0,-.03,.2,.1);
+},true,[0,.02,-.95]);
 mkHeld('bow',g=>{
  const arc=new THREE.Mesh(new THREE.TorusGeometry(.42,.017,6,18,Math.PI),hmat(0x6b4a2b,.8));arc.rotation.set(0,Math.PI/2,-Math.PI/2);g.add(arc);
  hC(g,.004,.004,.84,0xe8e2cf,0,0,0);
@@ -1090,6 +1096,8 @@ const bulletMat=new THREE.MeshBasicMaterial({color:0xffe9a0,transparent:true,opa
 const PVP_RANGED={bow:35,pistol:22,shotgun:11,rifle:16};
 const PROJ=[];
 for(let i=0;i<32;i++){const arrow=i>=24,m=new THREE.Mesh(arrow?arrowGeo:bulletGeo,arrow?arrowMat:bulletMat);m.visible=false;m.frustumCulled=false;scene.add(m);PROJ.push({m,kind:arrow?'arrow':'bullet',on:false,life:0,g:0,v:new THREE.Vector3()})}
+const rocketGeo=(()=>{const g=new THREE.CylinderGeometry(.05,.05,.7,8);g.rotateX(Math.PI/2);return g})(),rocketMat=new THREE.MeshBasicMaterial({color:0xff7a2a});
+for(let i=0;i<4;i++){const m=new THREE.Mesh(rocketGeo,rocketMat);m.visible=false;m.frustumCulled=false;scene.add(m);PROJ.push({m,kind:'rocket',on:false,life:0,g:0,v:new THREE.Vector3()})}
 const flashM=new THREE.Sprite(new THREE.SpriteMaterial({map:glowTex,color:0xffd080,transparent:true,blending:THREE.AdditiveBlending,depthTest:false,depthWrite:false,fog:false}));
 flashM.scale.setScalar(.5);flashM.visible=false;flashM.renderOrder=999;camera.add(flashM);
 const _d=new THREE.Vector3(),_o=new THREE.Vector3(),_t=new THREE.Vector3();
@@ -1104,10 +1112,18 @@ function projHit(x,y,z){
 function updProj(dt){
  for(const p of PROJ){
   if(!p.on)continue;p.life-=dt;if(p.life<=0){p.on=false;p.m.visible=false;continue}
-  const steps=Math.max(1,Math.ceil(p.v.length()*dt/.8)),h=dt/steps;let hit=false;
+  const steps=Math.max(1,Math.ceil(p.v.length()*dt/(p.kind==='rocket'?.15:.8))),h=dt/steps;let hit=false;
   for(let s=0;s<steps&&!hit;s++){p.v.y-=p.g*h;p.m.position.addScaledVector(p.v,h);const q=p.m.position;const an=animalAt(q.x,q.y,q.z);const pl=window.MP?window.MP.playerAt(q.x,q.y,q.z):null;if(pl){hit=true;window.MP.damage(pl,PVP_RANGED[p.wid]||p.dmg||20,q.x,q.y,q.z,q.y-window.MP.groundY(pl)>1.5);sfx('hit')}else if(an){hit=true;hurtAnimal(an,p.dmg||20,q.x,q.y,q.z);sfx('hit')}else if(projHit(q.x,q.y,q.z)){hit=true;burst(q.x,q.y,q.z,p.kind==='arrow'?4:7,2.4,SPARK,.45,9)}}
-  if(hit){p.on=false;p.m.visible=false}else{_t.copy(p.m.position).add(p.v);p.m.lookAt(_t)}
+  if(hit){if(p.kind==='rocket')rocketBoom(p.m.position);p.on=false;p.m.visible=false}else{_t.copy(p.m.position).add(p.v);p.m.lookAt(_t)}
  }
+}
+function rocketBoom(q){
+ burst(q.x,q.y,q.z,45,7,SPARK,.9,6);sfx('big');
+ let best=null,bd=1.4;
+ for(const w of bWalls.values()){const hl=1.5,dx=w.o===0?Math.max(0,Math.abs(q.x-w.cx)-hl):Math.abs(q.x-w.cx),dz=w.o===0?Math.abs(q.z-w.cz):Math.max(0,Math.abs(q.z-w.cz)-hl),d=Math.hypot(dx,dz);if(d<bd&&q.y>w.base-.5&&q.y<w.base+BWH+.6){bd=d;best=w}}
+ if(!best)return;
+ if(bOnline())bNet({t:'boom',o:best.o,i:best.i,j:best.j,x:q.x,z:q.z},res=>{if(res&&res.ok)toast('💥 Стена разрушена',1200);else if(res&&res.msg)toast('🚫 '+res.msg)});
+ else{bRemoveWall(best);bDone();toast('💥 Стена разрушена',1200)}
 }
 function shoot(def){
  if(hitCooldown>0)return;
@@ -1119,7 +1135,7 @@ function shoot(def){
  _t.copy(camera.position).addScaledVector(_d,60).sub(_o).normalize();       // целимся в точку у перекрестия
  for(let i=0;i<(def.pellets||1);i++){
   const p=PROJ.find(q=>!q.on&&q.kind===def.kind);if(!p)break;
-  p.on=true;p.wid=wid;p.dmg=def.dmg||20;p.life=def.kind==='arrow'?2.5:.8;p.g=def.g||0;p.m.visible=true;p.m.position.copy(_o);
+  p.on=true;p.wid=wid;p.dmg=def.dmg||20;p.life=def.life||(def.kind==='arrow'?2.5:.8);p.g=def.g||0;p.m.visible=true;p.m.position.copy(_o);
   p.v.set(_t.x+(Math.random()-.5)*def.spread*2,_t.y+(Math.random()-.5)*def.spread*2,_t.z+(Math.random()-.5)*def.spread*2).normalize().multiplyScalar(def.speed);
  }
  if(def.kind==='bullet'&&activeHeld&&activeHeld.userData.muzzle){flashM.position.copy(activeHeld.userData.rp).add(activeHeld.userData.muzzle);flashM.scale.setScalar(def.pellets>1?.9:.5);flashM.visible=true;flashT=.05}
@@ -1154,9 +1170,11 @@ const RECIPES=[
  {id:'pistol',cost:{metal:60,wood:20}},
  {id:'shotgun',cost:{metal:100,wood:40}},
  {id:'rifle',cost:{metal:180,wood:60,cloth:20}},
+ {id:'rlauncher',cost:{metal:200,wood:60}},
  {g:'Боеприпасы',id:'arrow',n:10,cost:{wood:10,stone:5}},
  {id:'bullet',n:12,cost:{metal:8,powder:4}},
- {id:'shell',n:6,cost:{metal:8,powder:6}}
+ {id:'shell',n:6,cost:{metal:8,powder:6}},
+ {id:'rocket',cost:{metal:100,powder:100}}
 ];
 function craftPanel(){
  const pn=document.querySelector('.panel'),st=pn?pn.scrollTop:0;

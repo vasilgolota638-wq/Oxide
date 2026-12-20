@@ -231,6 +231,16 @@ function act(sock, m) {
       if (a.locked && !a.auth.includes(uid)) return no('Заперто');
       a.items = cleanItems(m.items, WARD_CAP[a.kind]); dirty(); return { ok: true };
     }
+    case 'boom': {                         // ракета сносит одну стену (любую, не только свою)
+      const key = m.o + ',' + m.i + ',' + m.j, w = S.walls[key]; if (!w) return no('Нет стены');
+      if (!num(m.x) || !num(m.z)) return no('Ошибка');
+      const now = Date.now(); if (now - (sock.lastBoom || 0) < 700) return no('Слишком часто'); sock.lastBoom = now;
+      const [cx, cz] = wpos(w.o, w.i, w.j);
+      if (!near(sock, cx, cz, 200)) return no('Слишком далеко');
+      if (Math.hypot(m.x - cx, m.z - cz) > 4) return no('Мимо');
+      delete S.walls[key]; changed(); return { ok: true };
+    }
+
     case 'del': {
       if (m.k === 'floor') {
         const f = S.floors[m.i + ',' + m.j]; if (!f) return no('Нет такой детали'); if (f.own !== uid) return no('Это не твоя постройка');
