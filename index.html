@@ -590,6 +590,7 @@ function scatter(mesh,n,rmax,ok,place,color){
 // Земля под городом выровнена (см. terrainHeight), поэтому камера всегда стоит на дорогах и тротуарах.
 // Вся геометрия города склеена в несколько мешей (по материалам) — это почти не влияет на FPS.
 const colliders=[];
+const lootCrateSpots=[];
 {
 const CX=cityCenter.x,CZ=cityCenter.z,GY=CITY_Y,LY=GY+.12,T_SCALE=4;
 let cseed=4242;function crnd(){cseed=(cseed*1664525+1013904223)>>>0;return cseed/4294967296}
@@ -705,7 +706,7 @@ for(let i=0;i<10;i++){
  if(crnd()<.5){const y=Math.PI/2+cr2(-.2,.2);box('concrete',CX+u+lane,GY+.06+.4,CZ+t,3,.8,.7,0xcfcfc6,y);solidC(CX+u+lane,CZ+t,3,.7,y)}
  else{const y=cr2(-.2,.2);box('concrete',CX+t,GY+.06+.4,CZ+u+lane,3,.8,.7,0xcfcfc6,y);solidC(CX+t,CZ+u+lane,3,.7,y)}
 }
-function crate(x,z){const s=cr2(.8,1.2),y=crnd()*1.5;box('paint',x,LY+s/2,z,s,s,s,pick([0x7a5a34,0x5b4a2f,0x4e5a3a]),y);solidC(x,z,s*1.4,s*1.4)}
+function crate(x,z){const s=cr2(.8,1.2),y=crnd()*1.5;pick([0x7a5a34,0x5b4a2f,0x4e5a3a]);lootCrateSpots.push({x,z,s,yaw:y,y:LY});solidC(x,z,s*1.4,s*1.4)}
 function rubble(x,z,r,n){for(let i=0;i<n;i++){const h=cr2(.25,.9);box('concrete',x+cr2(-r,r),LY+h/2-.05,z+cr2(-r,r),cr2(.5,1.6),h,cr2(.5,1.4),pick([0xffffff,0xd6d3c8,0xbab6a8]),crnd()*3)}}
 
 // ---- здания с проёмами, дверью и коллизиями ----
@@ -912,6 +913,8 @@ const giftNow=()=>Date.now()+giftClockOffset;
 const gifts=[];
 const openedGifts=new Set(),GKEY='old_oxide_gifts_v1';
 try{const a=JSON.parse(localStorage.getItem(GKEY)||'[]');if(Array.isArray(a))for(const id of a)if(typeof id==='string')openedGifts.add(id)}catch(e){}
+const giftPend=(()=>{try{const o=JSON.parse(localStorage.getItem('old_oxide_giftloot_v1')||'{}');return o&&typeof o==='object'?o:{}}catch(e){return{}}})();
+function saveGiftPend(){try{localStorage.setItem('old_oxide_giftloot_v1',JSON.stringify(giftPend))}catch(e){}}
 function saveOpened(){try{localStorage.setItem(GKEY,JSON.stringify([...openedGifts].slice(-200)))}catch(e){}}
 function giftRng(seed){let s=(Math.imul(seed|0,2654435761)>>>0)||1;return()=>{s=(s+0x6D2B79F5)>>>0;let t=s;t=Math.imul(t^(t>>>15),t|1);t^=t+Math.imul(t^(t>>>7),t|61);return((t^(t>>>14))>>>0)/4294967296}}
 const giftPal=[[0xd32f2f,0xffd54f],[0x1976d2,0xf5f5f5],[0x2e7d32,0xff5252],[0x8e24aa,0xffe082],[0xf57c00,0x1565c0],[0x00897b,0xf8bbd0]];
@@ -933,7 +936,7 @@ function addGift(id,x,z,gi,rot,ph){
  const b=new THREE.Mesh(beamGeo,beamMat);b.position.set(x,y+17,z);b.frustumCulled=false;scene.add(b);
  gifts.push({id,m,b,x,z,y,ph});shadowDirty=true;
 }
-function removeGift(g){scene.remove(g.m);scene.remove(g.b);const i=gifts.indexOf(g);if(i>=0)gifts.splice(i,1);shadowDirty=true}
+function removeGift(g){if(giftPend[g.id]){delete giftPend[g.id];saveGiftPend()}scene.remove(g.m);scene.remove(g.b);const i=gifts.indexOf(g);if(i>=0)gifts.splice(i,1);shadowDirty=true}
 function spawnGift(id){
  const p=id.split(':'),w=+p[0],i=+p[1],n=GIFT_PER_WAVE;
  const off=giftRng(w*31337+5)()*6.2832,r=giftRng(w*977+i*131+7);
@@ -1201,24 +1204,28 @@ function nearGift(){
 }
 function openGift(g){
  const now=performance.now();if(now-lastLoot<500||g.pending)return;
- const rw=rollGift();
- if(!fitsInventory(rw)){toast('Рюкзак полон — освободи место',2200);return}
- lastLoot=now;g.pending=true;
- const grant=()=>{
-  openedGifts.add(g.id);saveOpened();const parts=[];
-  for(const id in rw){addItem(id,rw[id],true);parts.push(itemDefs[id].icon+' '+itemDefs[id].name+' ×'+rw[id])}
-  selectSlot(selected,true);burst(g.x,g.y+.8,g.z,70,5,CONFETTI,1.4,6);sfx('loot');removeGift(g);
-  toast('🎁 Подарок открыт: '+parts.join(', '),4200);
+ if(!document.querySelector('#panelShade').classList.contains('hidden'))return;
+ lastLoot=now;
+ const show=()=>{
+  const items=giftPend[g.id];
+  lootUI({title:'🎁 ПОДАРОК',items,cap:Math.max(4,items.length),search:!g.searched,
+   onRevealed:()=>{g.searched=true},changed:saveGiftPend,
+   onEmpty:()=>{openedGifts.add(g.id);saveOpened();delete giftPend[g.id];saveGiftPend();
+    burst(g.x,g.y+.8,g.z,70,5,CONFETTI,1.4,6);sfx('loot');removeGift(g)}});
  };
+ if(giftPend[g.id]){show();return}   // уже открыт ранее, но не всё забрано
  const taken=()=>{openedGifts.add(g.id);saveOpened();removeGift(g);toast('🎁 Этот подарок уже открыл другой игрок',2600)};
- if(window.MP&&window.MP.claimGift)window.MP.claimGift(g.id,r=>{g.pending=false;if(r==='taken')taken();else grant()});   // 'offline' — открываем локально
- else{g.pending=false;grant()}
+ const ok=()=>{giftPend[g.id]=lootSplit(rollGift());saveGiftPend();show()};
+ g.pending=true;
+ if(window.MP&&window.MP.claimGift)window.MP.claimGift(g.id,r=>{g.pending=false;if(r==='taken')taken();else ok()});   // 'offline' — открываем локально
+ else{g.pending=false;ok()}
 }
 
 // ---------- использование предмета (кнопка СОБРАТЬ / E) ----------
 function useItem(){
  if(!started||layoutMode)return;
  const g=nearGift();if(g){openGift(g);return}
+ const cr=nearCrate();if(cr){openCrate(cr);return}
  const bg=window.MP?window.MP.nearBag():null;if(bg){window.MP.lootBag(bg);return}
  const cp=nearCorpse();if(cp){harvest(cp);return}
  try{if(bUse())return}catch(e){console.error(e)}
@@ -1244,7 +1251,8 @@ function updHud(){
  if(!started){if(pe)pe.style.display='none';return}
  let t='';
  if(nearGift())t='🎁 СОБРАТЬ — открыть подарок';
- else if(window.MP&&window.MP.nearBag())t='🎒 СОБРАТЬ — сумка '+window.MP.nearBag().n;
+ else if(nearCrate())t='📦 СОБРАТЬ — обыскать ящик';
+ else if(window.MP&&window.MP.nearBag())t='🎒 СОБРАТЬ — обыскать сумку '+window.MP.nearBag().n;
  else if(nearCorpse())t='🥩 СОБРАТЬ — разделать тушу';
  else{let _bp='';try{_bp=bPrompt()}catch(e){}if(_bp)t=_bp}
  if(pe){pe.textContent=t;pe.style.display=t?'block':'none'}
@@ -1359,11 +1367,21 @@ function moveSlot(from,to){
  if(selected===from||selected===to)selectSlot(selected);
  refresh();inventoryPanel();
 }
+function dropSlot(i,mode){
+ const sl=i!==null?slots[i]:null;if(!sl)return;
+ if(!(window.MP&&window.MP.dropItem)){toast('Сейчас выбросить нельзя');return}
+ const id=sl.id,n=mode==='all'?sl.count:mode==='half'?Math.max(1,Math.floor(sl.count/2)):1;
+ if(!window.MP.dropItem(id,n))return;
+ sl.count-=n;if(sl.count<=0){slots[i]=null;pickedSlot=null}
+ renderHotbar();selectSlot(selected,true);sfx('craft');toast('🗑 Выброшено: '+itemDefs[id].icon+' '+itemDefs[id].name+' ×'+n,1800);inventoryPanel()}
 function inventoryPanel(){
  const cells=slots.map((item,i)=>`<div class="cell ${i===pickedSlot?'selected':''} ${i<5?'quick':''}" data-slot="${i}" draggable="${!!item}">
  ${item?`<b>${itemDefs[item.id].icon}</b>${itemDefs[item.id].name}<strong>${item.count}</strong>`:`<span class="muted">${i<5?'БЫСТРЫЙ '+(i+1):'Пусто'}</span>`}
  </div>`).join('');
- makePanel('ИНВЕНТАРЬ',`<p class="muted">Первые 5 ячеек — быстрые слоты. Перетаскивай предметы мышью или нажми на предмет, затем на свободную ячейку. На телефоне — два нажатия.</p><div class="grid">${cells}</div>`);
+ const ps=pickedSlot!==null?slots[pickedSlot]:null,bs='flex:1;margin:0;padding:10px 4px;font-size:12px',
+  dropRow=ps?`<div class="recipe"><span>${itemDefs[ps.id].icon} <b>${itemDefs[ps.id].name}</b> ×${ps.count}</span></div><div style="display:flex;gap:6px"><button class="menuBtn alt" style="${bs}" data-drop="one">🗑 ВЫБРОСИТЬ 1</button>${ps.count>2?`<button class="menuBtn alt" style="${bs}" data-drop="half">🗑 ПОЛОВИНУ</button>`:''}<button class="menuBtn alt" style="${bs}" data-drop="all">🗑 ВСЁ</button></div>`:'';
+ makePanel('ИНВЕНТАРЬ',`<p class="muted">Первые 5 ячеек — быстрые слоты. Перетаскивай предметы мышью или нажми на предмет, затем на свободную ячейку. Выбранный предмет можно выбросить — он ляжет на землю, его можно подобрать снова (СОБРАТЬ).</p><div class="grid">${cells}</div>${dropRow}`);
+ document.querySelectorAll('[data-drop]').forEach(b=>b.onclick=()=>dropSlot(pickedSlot,b.dataset.drop));
  document.querySelectorAll('[data-slot]').forEach(el=>{
   const i=Number(el.dataset.slot);
   el.onclick=()=>{if(pickedSlot===null){if(slots[i]){pickedSlot=i;inventoryPanel()}}else{moveSlot(pickedSlot,i);pickedSlot=null}};
@@ -1373,7 +1391,7 @@ function inventoryPanel(){
   el.ondrop=e=>{e.preventDefault();el.classList.remove('dragover');const from=Number(e.dataTransfer.getData('text/plain'));moveSlot(from,i);pickedSlot=null};
  });
 }
-function closePanel(){document.querySelector('#panelShade').classList.add('hidden')}
+function closePanel(){lootClose();document.querySelector('#panelShade').classList.add('hidden')}
 document.querySelector('#closePanel').onclick=closePanel;
 document.querySelector('#invBtn').onclick=inventoryPanel;document.querySelector('#craftBtn').onclick=craftPanel;
 
@@ -2121,27 +2139,109 @@ function bCodePanel(title,hint,cb){
    draw()})};
  draw()}
 function bWardPanel(a){
- const row=(s,attr,txt)=>`<div class="recipe"><span>${itemDefs[s.id].icon} <b>${itemDefs[s.id].name}</b> ×${s.count}</span><button ${attr}>${txt}</button></div>`;
+ lootUI({title:'ШКАФ',items:a.items,cap:12,compact:true,put:true,fullMsg:'Шкаф полон',changed:()=>{bDirty=true}})}
+
+// ---------- лут как в Rust/Oxide: окно контейнера, предметы достаются по одному ----------
+let _lootTok=0;
+function lootClose(){_lootTok++}
+function lootSplit(map){const a=[];for(const id in map){let n=map[id];const st=itemDefs[id].stack;while(n>0){const k=Math.min(n,st);a.push({id,count:k});n-=k}}return a}
+// cfg: title, items (массив {id,count}; дыры = null), cap (ячеек), compact (убирать дыры), put (можно класть из рюкзака),
+//      search (обыск: предметы открываются по одному), onRevealed, onEmpty, changed, fullMsg
+function lootUI(cfg){
+ const tok=++_lootTok,items=cfg.items,cap=cfg.cap||12,shade=document.querySelector('#panelShade');
+ let rv=cfg.search?0:1e9,tm=null;
+ const cnt=()=>items.filter(Boolean).length;
+ const revealed=k=>{if(rv>=1e9)return true;let r=0;for(let i=0;i<=k;i++)if(items[i])r++;return r<=rv};
+ const alive=()=>tok===_lootTok&&!shade.classList.contains('hidden')&&document.querySelector('#panelTitle').textContent===cfg.title;
+ const stop=()=>{if(tm){clearInterval(tm);tm=null}};
+ const take=k=>{
+  const x=items[k];if(!x)return false;let n=x.count;
+  while(n>0&&!fitsInventory({[x.id]:n}))n--;
+  if(n<=0){toast('Рюкзак полон — освободи место');return false}
+  addItem(x.id,n,true);x.count-=n;
+  if(x.count<=0){if(cfg.compact)items.splice(k,1);else items[k]=null}
+  sfx('loot');renderHotbar();selectSlot(selected,true);if(cfg.changed)cfg.changed();
+  if(!items.some(Boolean)&&cfg.onEmpty){const f=cfg.onEmpty;cfg.onEmpty=null;f()}
+  return true};
+ const all=()=>{let k=0;while(k<items.length){
+  if(!items[k]){k++;continue}if(!revealed(k))break;
+  const before=items[k];if(!take(k))break;
+  if(items[k]===before)break;      // забрали не всё — рюкзак заполнен
+  if(!cfg.compact)k++}};
+ const put=i=>{
+  const sl=slots[i];if(!sl)return;let n=sl.count;const st=itemDefs[sl.id].stack;
+  for(const x of items){if(n<=0)break;if(x&&x.id===sl.id&&x.count<st){const k=Math.min(n,st-x.count);x.count+=k;n-=k}}
+  while(n>0&&cnt()<cap){const k=Math.min(n,st);items.push({id:sl.id,count:k});n-=k}
+  if(n===sl.count){toast(cfg.fullMsg||'Контейнер полон');return}
+  sl.count=n;if(n<=0)slots[i]=null;
+  renderHotbar();selectSlot(selected,true);if(cfg.changed)cfg.changed()};
  const render=()=>{
-  const inv=[];slots.forEach((s,i)=>{if(s)inv.push({id:s.id,count:s.count,i})});
-  makePanel('ШКАФ',`<div class="muted" style="margin:6px 0 2px;font-weight:bold;letter-spacing:2px">В ШКАФУ ${a.items.length}/12</div>`
-   +(a.items.length?a.items.map((s,k)=>row(s,`data-t="${k}"`,'ВЗЯТЬ')).join(''):'<p class="muted">Пусто</p>')
-   +`<div class="muted" style="margin:14px 0 2px;font-weight:bold;letter-spacing:2px">РЮКЗАК</div>`
-   +(inv.length?inv.map(s=>row(s,`data-p="${s.i}"`,'ПОЛОЖИТЬ')).join(''):'<p class="muted">Пусто</p>'));
-  document.querySelectorAll('[data-p]').forEach(b=>b.onclick=()=>{
-   const s=slots[+b.dataset.p];if(!s)return;let n=s.count;const st=itemDefs[s.id].stack;
-   for(const x of a.items){if(n<=0)break;if(x.id===s.id&&x.count<st){const k=Math.min(n,st-x.count);x.count+=k;n-=k}}
-   while(n>0&&a.items.length<12){const k=Math.min(n,st);a.items.push({id:s.id,count:k});n-=k}
-   if(n===s.count){toast('Шкаф полон');return}
-   s.count=n;if(n<=0)slots[+b.dataset.p]=null;
-   bDirty=true;renderHotbar();selectSlot(selected,true);render()});
-  document.querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>{
-   const x=a.items[+b.dataset.t];if(!x)return;let n=x.count;
-   while(n>0&&!fitsInventory({[x.id]:n}))n--;
-   if(n<=0){toast('Рюкзак полон');return}
-   addItem(x.id,n,true);x.count-=n;if(x.count<=0)a.items.splice(+b.dataset.t,1);
-   bDirty=true;renderHotbar();selectSlot(selected,true);render()})};
- render()}
+  const pc=document.querySelector('#panelContent'),st=pc?pc.scrollTop:0,tot=cnt(),searching=rv<tot;
+  let cells='';
+  for(let k=0;k<Math.max(cap,items.length);k++){const it=items[k];
+   if(it&&revealed(k))cells+=`<div class="cell" data-t="${k}"><b>${itemDefs[it.id].icon}</b>${itemDefs[it.id].name}<strong>${it.count}</strong></div>`;
+   else if(it)cells+=`<div class="cell" style="opacity:.6;cursor:default"><b>🔍</b><span class="muted">поиск…</span></div>`;
+   else cells+=`<div class="cell" style="opacity:.3;cursor:default"><span class="muted">—</span></div>`}
+  let inv='';
+  if(cfg.put)slots.forEach((sl,i)=>{if(sl)inv+=`<div class="cell" data-p="${i}"><b>${itemDefs[sl.id].icon}</b>${itemDefs[sl.id].name}<strong>${sl.count}</strong></div>`});
+  const free=slots.filter(x=>!x).length;
+  makePanel(cfg.title,
+   `<div class="muted" style="margin:2px 0 6px;font-weight:bold;letter-spacing:2px">СОДЕРЖИМОЕ ${cfg.put?tot+'/'+cap:''}</div>`
+   +(searching?`<div style="height:6px;background:#1c2a20;border:1px solid #65775f;margin:4px 0"><div style="height:100%;width:${Math.round(Math.min(rv,tot)/tot*100)}%;background:#7f965d"></div></div><div class="muted">🔍 Обыск… ${Math.min(rv,tot)}/${tot}</div>`:'')
+   +`<div class="grid" style="grid-template-columns:repeat(4,1fr)">${cells}</div>`
+   +(tot?`<button class="menuBtn" data-all style="margin-top:10px;padding:11px;${searching?'opacity:.5':''}">ВЗЯТЬ ВСЁ</button>`:'<p class="muted" style="text-align:center;margin-top:10px">Пусто</p>')
+   +`<p class="muted">Свободных ячеек в рюкзаке: ${free}</p>`
+   +(cfg.put?`<div class="muted" style="margin:12px 0 4px;font-weight:bold;letter-spacing:2px">РЮКЗАК — нажми, чтобы положить</div>`+(inv?`<div class="grid">${inv}</div>`:'<p class="muted">Пусто</p>'):''));
+  const pc2=document.querySelector('#panelContent');if(pc2)pc2.scrollTop=st;
+  document.querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>{take(+b.dataset.t);render()});
+  document.querySelectorAll('[data-p]').forEach(b=>b.onclick=()=>{put(+b.dataset.p);render()});
+  const ab=document.querySelector('[data-all]');if(ab)ab.onclick=()=>{all();render()};
+ };
+ render();
+ if(cfg.search&&cnt()>0)tm=setInterval(()=>{
+  if(!alive()){stop();return}
+  rv++;if(rv>=cnt()){rv=1e9;stop();if(cfg.onRevealed)cfg.onRevealed()}
+  render()},cfg.delay||450);
+}
+
+// ---------- ящики с лутом (в зданиях города) ----------
+const CRATE_RESPAWN=12*60*1000,lootCrates=[];
+function makeCrateGeo(open){
+ const P=[],add=(w,h,d,x,y,z,col)=>{const g=new THREE.BoxGeometry(w,h,d);paint(g,()=>C(col));xf(g,x,y,z);P.push(g)};
+ const W=0x7a5a34,D=0x4a3820,M=0x3a3f3a,bh=open?.9:1;
+ add(.96,bh,.96,0,bh/2,0,W);
+ for(const sx of[-1,1])for(const sz of[-1,1])add(.12,1.02,.12,sx*.47,.51,sz*.47,D);
+ add(1.0,.1,1.0,0,.06,0,D);add(.98,.06,.98,0,.35,0,D);add(.98,.06,.98,0,.7,0,D);
+ if(!open){add(1.0,.1,1.0,0,.95,0,D);add(.2,.04,.6,0,1.01,0,M)}
+ else{add(.8,.02,.8,0,.905,0,0x1c1610);
+  const g=new THREE.BoxGeometry(1.0,.1,1.0);paint(g,()=>C(D));xf(g,0,0,.5);xf(g,0,.92,-.5,-1.8,0,0);P.push(g)}
+ return mergeGeo(P)}
+const crateGeos={closed:makeCrateGeo(false),open:makeCrateGeo(true)};
+const crateMat=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.8});
+for(const sp of lootCrateSpots){
+ const m=new THREE.Mesh(crateGeos.closed,crateMat);m.scale.setScalar(sp.s);m.position.set(sp.x,sp.y,sp.z);m.rotation.y=sp.yaw;m.castShadow=true;m.receiveShadow=true;scene.add(m);
+ lootCrates.push({x:sp.x,z:sp.z,s:sp.s,m,items:null,opened:false,searched:false,respawn:0})}
+shadowDirty=true;
+function rollCrate(){
+ const r={},rolls=1+(Math.random()<.5?1:0)+(Math.random()<.2?1:0);
+ for(let i=0;i<rolls;i++){let w=Math.random()*LOOT_W,l=LOOT[0];for(const x of LOOT){w-=x[3];if(w<=0){l=x;break}}
+  let q=l[1]+Math.floor(Math.random()*(l[2]-l[1]+1));if(l[2]>1)q=Math.max(1,Math.round(q*.6));
+  r[l[0]]=(r[l[0]]||0)+q}
+ return lootSplit(r)}
+function nearCrate(){
+ let best=null,bd=1e9;const fx=-Math.sin(player.yaw),fz=-Math.cos(player.yaw);
+ for(const c of lootCrates){const dx=c.x-player.x,dz=c.z-player.z,d=Math.hypot(dx,dz);if(d>2.7)continue;
+  if(d>1.4&&(dx*fx+dz*fz)/d<.3)continue;if(d<bd){bd=d;best=c}}
+ return best}
+function openCrate(c){
+ const now=performance.now();if(now-lastLoot<500)return;
+ if(!document.querySelector('#panelShade').classList.contains('hidden'))return;
+ lastLoot=now;
+ if(!c.items){c.items=rollCrate();c.searched=false}
+ if(!c.opened){c.opened=true;c.m.geometry=crateGeos.open;shadowDirty=true}
+ lootUI({title:'📦 ЯЩИК',items:c.items,cap:Math.max(6,c.items.length),search:!c.searched,
+  onRevealed:()=>{c.searched=true},onEmpty:()=>{c.respawn=Date.now()+CRATE_RESPAWN}})}
+setInterval(()=>{const t=Date.now();for(const c of lootCrates)if(c.respawn&&t>=c.respawn){c.items=null;c.opened=false;c.searched=false;c.respawn=0;c.m.geometry=crateGeos.closed;shadowDirty=true}},4000);
 
 // ---------- использование (кнопка СОБРАТЬ / E) ----------
 function bUse(){
@@ -2599,6 +2699,16 @@ function dropBag(x,z){
   while(myBags.length>5)myBags.shift();
   syncBags();
 }
+// Выброшенные из инвентаря вещи: лежат на земле как сумка (видны другим игрокам), 5 минут.
+function dropItemI(id,n){
+  if(!started||!itemDefs[id]||!(n>0))return false;
+  n=Math.min(9999,Math.floor(n));
+  let x=player.x-Math.sin(player.yaw)*1.3,z=player.z-Math.cos(player.yaw)*1.3;
+  if(!canStandAt(x,z)){x=player.x;z=player.z}
+  const own=myBags.find(b=>Math.hypot(b.x-x,b.z-z)<1.4&&(b.items.length<40||b.items.some(e=>e[0]===id)));
+  if(own){const e=own.items.find(e=>e[0]===id);if(e)e[1]=Math.min(9999,e[1]+n);else own.items.push([id,n]);own.t=Date.now()}
+  else{myBags.push({id:(myId||'local')+'-'+Date.now().toString(36),x,z,n:(lbState&&lbState.name)||'игрок',items:[[id,n]],t:Date.now()});while(myBags.length>5)myBags.shift()}
+  syncBags();return true}
 function makeBagMesh(){
   const g=new THREE.Group();
   const bx=(w,h,d,c,x,y,z)=>{const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),new THREE.MeshLambertMaterial({color:c}));m.position.set(x,y,z);g.add(m);return m};
@@ -2639,7 +2749,7 @@ function syncBags(){
   for(const v of bagView){
     seen[v.id]=1;
     if(!bagMeshes[v.id]){
-      const m=makeBagMesh();m.position.set(v.x,terrainHeight(v.x,v.z),v.z);m.rotation.y=Math.random()*6.28;
+      const m=makeBagMesh();m.position.set(v.x,(typeof bGroundY==='function'?bGroundY(v.x,v.z):terrainHeight(v.x,v.z)),v.z);m.rotation.y=Math.random()*6.28;
       scene.add(m);bagMeshes[v.id]={m,ph:Math.random()*6};
     }
   }
@@ -2656,9 +2766,27 @@ function nearBagI(){
   }
   return best;
 }
+function openOwnBag(b,search){
+  lastLoot=performance.now();
+  const items=b.items.map(([id,c])=>({id,count:c}));
+  lootUI({title:'🎒 СУМКА',items,cap:Math.max(6,items.length),search:!!search,delay:350,
+    changed:()=>{b.items=items.filter(Boolean).map(x=>[x.id,x.count]);b.t=Date.now()},
+    onEmpty:()=>{const i=myBags.indexOf(b);if(i>=0)myBags.splice(i,1);takenBags[b.id]=1;sentLoots.push({id:b.id,t:performance.now()});
+      if(socket&&socket.connected)socket.emit('loot',{bag:b.id});syncBags();updHud()}});
+}
 function lootBagI(b){
   const now=performance.now();if(now-lastLoot<400)return;
   if(takenBags[b.id]||claimedBags[b.id])return;
+  if(!document.querySelector('#panelShade').classList.contains('hidden'))return;
+  if(b.ref&&myBags.indexOf(b.ref)>=0){openOwnBag(b.ref);return}
+  if(!b.ref){
+    // Чужая сумка (труп игрока): забираем её себе целиком и открываем окно лута. Что не взял — остаётся лежать на этом же месте
+    // как новая сумка (её снова можно обыскать или её заберёт другой игрок).
+    const nb={id:(myId||'local')+'-'+Date.now().toString(36),x:b.x,z:b.z,n:b.n,items:b.items.map(e=>[e[0],e[1]]),t:Date.now()};
+    takenBags[b.id]=1;sentLoots.push({id:b.id,t:now});
+    if(socket&&socket.connected)socket.emit('loot',{bag:b.id});
+    myBags.push(nb);while(myBags.length>5)myBags.shift();
+    syncBags();openOwnBag(nb,true);return}
   const map={};for(const [id,c] of b.items)map[id]=(map[id]||0)+c;
   if(!fitsInventory(map)){toast('Рюкзак полон — освободи место',2200);return}
   lastLoot=now;takenBags[b.id]=1;
@@ -2671,7 +2799,7 @@ function lootBagI(b){
   toast('🎒 Сумка '+b.n+': '+b.items.map(([id,c])=>itemDefs[id].icon+c).join(' '),3500);
   syncBags();updHud();
 }
-window.MP={playerAt:playerAtI,meleeTarget:meleeTargetP,damage:damagePlayer,groundY:id=>others[id]?others[id].g.position.y:0,dropBag,nearBag:nearBagI,lootBag:lootBagI,
+window.MP={playerAt:playerAtI,meleeTarget:meleeTargetP,damage:damagePlayer,groundY:id=>others[id]?others[id].g.position.y:0,dropBag,dropItem:dropItemI,nearBag:nearBagI,lootBag:lootBagI,
   claimGift:(id,cb)=>{
     if(!socket||!socket.connected){cb('offline');return}
     socket.timeout(2500).emit('gift',{id},(err,res)=>{if(err)cb('offline');else cb(res&&res.ok?'ok':'taken')});
