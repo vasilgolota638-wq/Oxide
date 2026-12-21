@@ -141,6 +141,13 @@ body.game-running #toast{display:none!important}
 *{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
 input,textarea{-webkit-user-select:text;user-select:text}
 </style>
+<style>
+#hud #leftPad{display:none!important}
+#joy{position:fixed;left:28px;bottom:22px;width:140px;height:140px;border-radius:50%;border:3px solid #fff9;background:#0003;touch-action:none;pointer-events:auto;z-index:20}
+#joyKnob{position:absolute;left:28%;top:28%;width:44%;height:44%;border-radius:50%;background:#fffc;pointer-events:none}
+#runBtn{position:fixed;left:186px;bottom:22px;width:66px;height:66px;border-radius:50%;border:3px solid #fff9;background:#0004;color:#fff;font:bold 12px sans-serif;touch-action:none;pointer-events:auto;z-index:20}
+#runBtn.on{background:#c4912ccc}
+</style>
 </head>
 <body>
 <div id="gameRoot">
@@ -186,11 +193,12 @@ input,textarea{-webkit-user-select:text;user-select:text}
  <div id="crosshair">+</div><div id="hint">Осмотрись и найди ресурсы</div>
  <div id="ammoHud"></div><div id="promptHud"></div><div id="hurt"></div>
  <div id="leftPad">
-  <button class="pad" style="grid-column:2" data-key="forward">▲</button>
+  <button class="pad" style="grid-column:2" tabindex="-1" data-key="forward">▲</button>
   <button class="pad" style="grid-column:1" data-key="left">◀</button>
   <button class="pad" style="grid-column:2" data-key="back">▼</button>
   <button class="pad" style="grid-column:3" data-key="right">▶</button>
  </div>
+<div id="joy"><div id="joyKnob"></div></div><button id="runBtn">🏃 БЕГ</button>
  <div id="actions"><button class="action" id="useBtn">⛏ СОБРАТЬ</button><button class="action" id="invBtn">🎒 РЮКЗАК</button><button class="action" id="craftBtn">⚒ КРАФТ</button></div>
  <div id="bottom"></div>
 </div>
@@ -1699,13 +1707,24 @@ renderer.domElement.addEventListener('lostpointercapture',stopLook);
 window.addEventListener('keydown',e=>{keys[e.key.toLowerCase()]=true;if(e.key.toLowerCase()==='e')useItem();if('12345'.includes(e.key))selectSlot(Number(e.key)-1);});
 window.addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false);
 
+// ползунок движения и кнопка бега
+(()=>{const joy=document.querySelector('#joy'),knob=document.querySelector('#joyKnob'),run=document.querySelector('#runBtn');let id=null;
+const set=(x,y)=>{knob.style.left=28+x*30+'%';knob.style.top=28+y*30+'%';keys.forward=y<-.35;keys.back=y>.35;keys.left=x<-.35;keys.right=x>.35};
+const move=e=>{const r=joy.getBoundingClientRect(),c=pointerXY({clientX:r.left+r.width/2,clientY:r.top+r.height/2}),p=pointerXY(e),R=r.width/2;
+ let x=(p.x-c.x)/R,y=(p.y-c.y)/R;const l=Math.hypot(x,y);if(l>1){x/=l;y/=l}set(x,y)};
+const end=e=>{if(e.pointerId!==id)return;id=null;set(0,0)};
+joy.addEventListener('pointerdown',e=>{if(layoutMode)return;e.preventDefault();e.stopPropagation();id=e.pointerId;joy.setPointerCapture(id);move(e)});
+joy.addEventListener('pointermove',e=>{if(e.pointerId===id&&!layoutMode)move(e)});
+joy.addEventListener('pointerup',end);joy.addEventListener('pointercancel',end);joy.addEventListener('lostpointercapture',end);
+run.addEventListener('pointerdown',e=>{if(layoutMode)return;e.preventDefault();e.stopPropagation();keys.sprint=!keys.sprint;run.classList.toggle('on',keys.sprint)});
+})();
 // Универсальный редактор раскладки: положение и размер каждой игровой кнопки.
 let layoutMode=false, layoutActive=null, layoutStart=null, layoutRects={};
 const layoutStoreKey='old_oxide_button_layout_landscape_v13';
 function layoutElements(){
   // Быстрые слоты не передаются редактору раскладки: они всегда закреплены
   // по центру нижнего края и не могут быть сдвинуты старыми координатами.
-  return [...document.querySelectorAll('.topbar .stat,#menuBtn,#hint,#leftPad .pad,#actions .action,#bottom .hot')];
+  return [...document.querySelectorAll('.topbar .stat,#menuBtn,#hint,#joy,#runBtn,#actions .action,#bottom .hot')];
 }
 function prepareLayoutElements(){
   const hud=document.querySelector('#hud');
@@ -3065,7 +3084,7 @@ function animate(){requestAnimationFrame(animate);
  hitCooldown=Math.max(0,hitCooldown-dt);swingElapsed=Math.min(swingDuration,swingElapsed+dt);
  // Замах: топор поднимается, резко рубит вниз и возвращается в исходное положение.
  animHeld();
- if(started){let f=(keys.w||keys.arrowup||keys.forward?1:0)-(keys.s||keys.arrowdown||keys.back?1:0);let side=(keys.d||keys.arrowright||keys.right?1:0)-(keys.a||keys.arrowleft||keys.left?1:0);const len=Math.hypot(f,side)||1;f/=len;side/=len;const dx=(-Math.sin(player.yaw)*f+Math.cos(player.yaw)*side)*player.speed*dt;const dz=(-Math.cos(player.yaw)*f-Math.sin(player.yaw)*side)*player.speed*dt;
+ if(started){let f=(keys.w||keys.arrowup||keys.forward?1:0)-(keys.s||keys.arrowdown||keys.back?1:0);let side=(keys.d||keys.arrowright||keys.right?1:0)-(keys.a||keys.arrowleft||keys.left?1:0);const len=Math.hypot(f,side)||1;f/=len;side/=len;const dx=(-Math.sin(player.yaw)*f+Math.cos(player.yaw)*side)*player.speed*(keys.sprint?1.6:1)*dt;const dz=(-Math.cos(player.yaw)*f-Math.sin(player.yaw)*side)*player.speed*(keys.sprint?1.6:1)*dt;
  // Раздельная проверка осей позволяет скользить вдоль деревьев и камней.
  const okP=(x,z)=>window.__ooNoclip?(x*x+z*z<=(ISLAND_RADIUS-2)*(ISLAND_RADIUS-2)):canStandAt(x,z);
  // Мелкие шаги (<=0.1 м): на любой скорости и при лагах игрок не перепрыгивает тонкую стену.
