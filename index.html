@@ -1,6 +1,14 @@
 <!doctype html>
 <html lang="ru">
 <head>
+<script>
+// диагностика: показывает причину, по которой игра не запустилась
+(()=>{const show=t=>{let d=document.getElementById('errBox');if(!d){d=document.createElement('div');d.id='errBox';d.style.cssText='position:fixed;left:0;right:0;top:0;max-height:45%;overflow:auto;z-index:2147483647;background:#900;color:#fff;font:12px monospace;padding:8px;white-space:pre-wrap';d.onclick=()=>d.remove();(document.body||document.documentElement).appendChild(d)}d.textContent+=t+'\n'};
+addEventListener('error',e=>show(e.message?e.message+' (строка '+e.lineno+')':'Не загрузился файл: '+String(e.target&&(e.target.src||e.target.href)||'скрипт').slice(0,120)),true);
+addEventListener('unhandledrejection',e=>show('Ошибка: '+String(e.reason&&e.reason.message||e.reason).slice(0,300)));
+setTimeout(()=>{if(!window.__gameOk)show('Игра так и не запустилась за 30 секунд. Сделай скриншот этого окна.')},30000)})();
+</script>
+
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <title>OLD OXIDE — Island Survival</title>
@@ -199,6 +207,7 @@ input,textarea{-webkit-user-select:text;user-select:text}
  <button id="layoutReset">СБРОСИТЬ</button>
  <button id="layoutDone">ГОТОВО</button>
 </div>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"}}</script>
 <script type="module">
 import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
 import {GLTFLoader} from 'https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/loaders/GLTFLoader.js';
@@ -3970,6 +3979,8 @@ if(logo){
   });
 }
 }
+
+window.__gameOk=true;
 </script>
 </div>
 </body>
