@@ -1101,15 +1101,15 @@ const itemDefs={
  hammer:{name:'Кувалда',short:'Кувалда',icon:'🔨',stack:1,type:'tool',tree:1,rock:2,ore:3,cd:1.1,desc:'Тяжёлый удар по камням'},
  // дальнобойное оружие
  bow:{name:'Лук',short:'Лук',icon:'🏹',stack:1,type:'ranged',ammo:'arrow',kind:'arrow',cd:.85,speed:70,pellets:1,spread:.004,g:9,snd:'bow',desc:'Стреляет стрелами'},
- pistol:{name:'Пистолет',short:'Пистолет',icon:'🔫',stack:1,type:'ranged',ammo:'bullet',kind:'bullet',cd:.38,speed:260,pellets:1,spread:.004,snd:'shot',desc:'Патроны'},
- shotgun:{name:'Дробовик',short:'Дробовик',icon:'🔫',stack:1,type:'ranged',ammo:'shell',kind:'bullet',cd:1,speed:220,pellets:7,spread:.05,snd:'big',desc:'Картечь, 7 дробин'},
- rifle:{name:'Штурмовая винтовка',short:'Винтовка',icon:'🔫',stack:1,type:'ranged',ammo:'bullet',kind:'bullet',cd:.12,speed:300,pellets:1,spread:.012,auto:true,snd:'shot',desc:'Автоматический огонь (удерживай кнопку)'},
+ pistol:{name:'Пистолет',short:'Пистолет',icon:'🔫',stack:1,type:'ranged',ammo:'bullet',kind:'bullet',cd:.38,speed:260,pellets:1,spread:.004,snd:'pistol',desc:'Патроны'},
+ shotgun:{name:'Дробовик',short:'Дробовик',icon:'🔫',stack:1,type:'ranged',ammo:'shell',kind:'bullet',cd:1,speed:220,pellets:7,spread:.05,snd:'shotgun',desc:'Картечь, 7 дробин'},
+ rifle:{name:'Штурмовая винтовка',short:'Винтовка',icon:'🔫',stack:1,type:'ranged',ammo:'bullet',kind:'bullet',cd:.12,speed:300,pellets:1,spread:.012,auto:true,snd:'rifle',desc:'Автоматический огонь (удерживай кнопку)'},
  // боеприпасы
  arrow:{name:'Стрела',short:'Стрелы',icon:'🪶',stack:200},
  bullet:{name:'Патрон',short:'Патроны',icon:'🔸',stack:300},
  shell:{name:'Картечь',short:'Картечь',icon:'🟥',stack:100},
  rocket:{name:'Ракета',short:'Ракеты',icon:'🚀',stack:10,desc:'Сносит одну деталь постройки: стену, пол или потолок. Для ракетницы'},
- rlauncher:{name:'Ракетница',short:'Ракетница',icon:'🚀',stack:1,type:'ranged',ammo:'rocket',kind:'rocket',cd:2,speed:55,pellets:1,spread:0,g:0,life:3,dmg:50,snd:'big',desc:'Стреляет ракетами. Одна ракета сносит стену, пол или потолок'}
+ rlauncher:{name:'Ракетница',short:'Ракетница',icon:'🚀',stack:1,type:'ranged',ammo:'rocket',kind:'rocket',cd:2,speed:55,pellets:1,spread:0,g:0,life:3,dmg:50,snd:'rocket',desc:'Стреляет ракетами. Одна ракета сносит стену, пол или потолок'}
 };
 // Первые пять ячеек — быстрые слоты, остальные пятнадцать — рюкзак.
 // Это один общий инвентарь: предмет можно перетащить или переместить нажатием.
@@ -1176,19 +1176,37 @@ mkHeld('bow',g=>{
 
 // ---------- звук (WebAudio, без файлов) ----------
 let AC=null;
-function sfx(k){
+function sfx(k,vol=1,pan=0,far=0){       // vol — громкость, pan — -1..1 (лево/право), far — 0..1 глушение «далёких» звуков
  try{
   AC=AC||new(window.AudioContext||window.webkitAudioContext)();if(AC.state==='suspended')AC.resume();
-  const T=AC.currentTime,out=AC.destination;
+  const T=AC.currentTime,G=AC.createGain();G.gain.value=vol;
+  let tail=AC.destination;
+  if(pan&&AC.createStereoPanner){const pn=AC.createStereoPanner();pn.pan.value=pan;pn.connect(tail);tail=pn}
+  if(far>0){const lp=AC.createBiquadFilter();lp.type='lowpass';lp.frequency.value=Math.max(500,5000*(1-far));lp.connect(tail);tail=lp}
+  G.connect(tail);const out=G;
   const tone=(f0,f1,d,type,v,t0=0)=>{const o=AC.createOscillator(),g=AC.createGain();o.type=type;o.frequency.setValueAtTime(f0,T+t0);o.frequency.exponentialRampToValueAtTime(f1,T+t0+d);g.gain.setValueAtTime(v,T+t0);g.gain.exponentialRampToValueAtTime(.0001,T+t0+d);o.connect(g);g.connect(out);o.start(T+t0);o.stop(T+t0+d+.02)};
-  const noise=(d,v)=>{const n=(AC.sampleRate*d)|0,b=AC.createBuffer(1,n,AC.sampleRate),a=b.getChannelData(0);for(let i=0;i<n;i++)a[i]=(Math.random()*2-1)*Math.pow(1-i/n,2.5);const s=AC.createBufferSource(),g=AC.createGain();s.buffer=b;g.gain.value=v;s.connect(g);g.connect(out);s.start(T)};
-  if(k==='shot'){noise(.18,.5);tone(180,40,.14,'square',.15)}
+  const noise=(d,v,f,q,t0=0,ft='bandpass')=>{const n=(AC.sampleRate*d)|0,b=AC.createBuffer(1,n,AC.sampleRate),a=b.getChannelData(0);for(let i=0;i<n;i++)a[i]=(Math.random()*2-1)*Math.pow(1-i/n,2.3);const s=AC.createBufferSource(),g=AC.createGain();s.buffer=b;g.gain.value=v;if(f){const fl=AC.createBiquadFilter();fl.type=ft;fl.frequency.value=f;fl.Q.value=q||.8;s.connect(fl);fl.connect(g)}else s.connect(g);g.connect(out);s.start(T+t0)};
+  if(k==='pistol'){noise(.05,.8,3200,.8);noise(.2,.5,1000,.6);tone(230,45,.11,'sine',.55);noise(.35,.12,450,.5,.03,'lowpass')}
+  else if(k==='rifle'){noise(.04,.85,3800,.8);noise(.16,.55,1300,.7);tone(170,40,.1,'sine',.6);noise(.28,.1,400,.5,.02,'lowpass')}
+  else if(k==='shotgun'){noise(.06,.9,3000,.6);noise(.4,.8,700,.5);tone(100,25,.32,'sine',.8);tone(60,25,.35,'square',.18);noise(.6,.2,300,.4,.04,'lowpass');tone(900,500,.03,'square',.12,.5);tone(500,900,.04,'square',.12,.62)}
+  else if(k==='bow'){tone(700,150,.1,'triangle',.3);tone(210,205,.35,'sine',.18);noise(.2,.14,4200,1,0,'highpass')}
+  else if(k==='rocket'){noise(.9,.55,500,.4,0,'lowpass');tone(90,35,.5,'sawtooth',.25);noise(.5,.3,2200,.5,.05)}
+  else if(k==='hitbody'){noise(.05,.55,1800,1.2);tone(900,500,.06,'square',.1)}
+  else if(k==='hithead'){tone(1500,1500,.14,'sine',.3);tone(2250,2250,.18,'sine',.16);noise(.04,.5,3500,1.5)}
+  else if(k==='kill'){tone(1500,1500,.2,'sine',.32);tone(2250,2250,.26,'sine',.2);tone(110,50,.22,'sine',.55)}
+  else if(k==='dry'){tone(1200,700,.025,'square',.14);noise(.02,.2,3000,1)}
+  else if(k==='shot'){noise(.18,.5);tone(180,40,.14,'square',.15)}
   else if(k==='big'){noise(.3,.7);tone(120,30,.25,'square',.25)}
-  else if(k==='bow'){tone(500,120,.12,'triangle',.25);noise(.05,.15)}
   else if(k==='hit'){noise(.08,.35);tone(150,50,.09,'square',.12)}else if(k==='loot'){[660,830,990,1320].forEach((f,i)=>tone(f,f,.25,'sine',.18,i*.09))}
   else if(k==='craft'){tone(300,300,.08,'square',.1);tone(450,450,.1,'square',.1,.09)}
  }catch(e){}
 }
+// ---------- хит-маркер в центре прицела: белый — тело, красный — голова, большой — убийство ----------
+const hmEl=document.createElement('div');hmEl.id='hitmark';
+hmEl.innerHTML='<svg viewBox="-20 -20 40 40" width="56" height="56"><path d="M-10-10L-4-4M10-10L4-4M-10 10L-4 4M10 10L4 4" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg>';
+{const st=document.createElement('style');st.textContent='#hitmark{position:absolute;left:50%;top:50%;width:56px;height:56px;margin:-28px 0 0 -28px;color:#fff;pointer-events:none;opacity:0;z-index:12;filter:drop-shadow(0 0 2px #000)}#hitmark.show{animation:hmk .3s ease-out}#hitmark.head{color:#ff3b30}#hitmark.head svg{transform:scale(1.35)}#hitmark.kill{color:#ff3b30}#hitmark.kill svg{transform:scale(1.7)}@keyframes hmk{0%{opacity:1;transform:scale(.7)}30%{opacity:1;transform:scale(1.12)}100%{opacity:0;transform:scale(1.3)}}';document.head.appendChild(st)}
+(document.getElementById('gameRoot')||document.body).appendChild(hmEl);
+window.__ooHitMark=(head,kill)=>{hmEl.className='';void hmEl.offsetWidth;hmEl.className='show'+(head?' head':'')+(kill?' kill':'')};
 
 // ---------- частицы (конфетти, искры) — один Points на всё ----------
 const PN=160,pPos=new Float32Array(PN*3).fill(-1000),pCol=new Float32Array(PN*3),pVel=new Float32Array(PN*3),pLife=new Float32Array(PN),pGeo=new THREE.BufferGeometry();
@@ -1235,7 +1253,7 @@ function updProj(dt){
  for(const p of PROJ){
   if(!p.on)continue;p.life-=dt;if(p.life<=0){p.on=false;p.m.visible=false;continue}
   const steps=Math.max(1,Math.ceil(p.v.length()*dt/(p.kind==='rocket'?.15:.8))),h=dt/steps;let hit=false;
-  for(let s=0;s<steps&&!hit;s++){p.v.y-=p.g*h;p.m.position.addScaledVector(p.v,h);const q=p.m.position;const an=animalAt(q.x,q.y,q.z);const pl=window.MP?window.MP.playerAt(q.x,q.y,q.z):null;if(pl){hit=true;window.MP.damage(pl,PVP_RANGED[p.wid]||p.dmg||20,q.x,q.y,q.z,q.y-window.MP.groundY(pl)>1.5);sfx('hit')}else if(an){hit=true;hurtAnimal(an,p.dmg||20,q.x,q.y,q.z);sfx('hit')}else if(projHit(q.x,q.y,q.z)||(p.kind==='rocket'&&rocketStruct(q))){hit=true;burst(q.x,q.y,q.z,p.kind==='arrow'?4:7,2.4,SPARK,.45,9)}}
+  for(let s=0;s<steps&&!hit;s++){p.v.y-=p.g*h;p.m.position.addScaledVector(p.v,h);const q=p.m.position;const an=animalAt(q.x,q.y,q.z);const pl=window.MP?window.MP.playerAt(q.x,q.y,q.z):null;if(pl){hit=true;window.MP.damage(pl,PVP_RANGED[p.wid]||p.dmg||20,q.x,q.y,q.z,q.y-window.MP.groundY(pl)>1.5)}else if(an){hit=true;hurtAnimal(an,p.dmg||20,q.x,q.y,q.z);sfx('hit')}else if(projHit(q.x,q.y,q.z)||(p.kind==='rocket'&&rocketStruct(q))){hit=true;burst(q.x,q.y,q.z,p.kind==='arrow'?4:7,2.4,SPARK,.45,9)}}
   if(hit){if(p.kind==='rocket')rocketBoom(p.m.position);p.on=false;p.m.visible=false}else{_t.copy(p.m.position).add(p.v);p.m.lookAt(_t)}
  }
 }
@@ -1272,7 +1290,7 @@ function rocketBoom(q){
 function shoot(def){
  if(hitCooldown>0)return;
  const wid=Object.keys(itemDefs).find(k=>itemDefs[k]===def);
- if(countItem(def.ammo)<1){toast('Нет боеприпасов: '+itemDefs[def.ammo].name);return}
+ if(countItem(def.ammo)<1){toast('Нет боеприпасов: '+itemDefs[def.ammo].name);sfx('dry');return}
  const emptied=takeItem(def.ammo,1);hitCooldown=def.cd;swingElapsed=0;
  camera.updateMatrixWorld();camera.getWorldDirection(_d);
  _o.set(.28,-.17,-.8).applyMatrix4(camera.matrixWorld);
@@ -1285,7 +1303,7 @@ function shoot(def){
   p.v.set(_t.x+(Math.random()-.5)*SP*2,_t.y+(Math.random()-.5)*SP*2,_t.z+(Math.random()-.5)*SP*2).normalize().multiplyScalar(def.speed);
  }
  if(def.kind==='bullet'&&activeHeld&&activeHeld.userData.muzzle){flashM.position.copy(activeHeld.userData.rp).add(activeHeld.userData.muzzle);flashM.scale.setScalar(def.pellets>1?.9:.5);flashM.visible=true;flashT=.05}
- sfx(def.snd);emptied?renderHotbar():updHotLabels();updAmmo();
+ sfx(def.snd);if(window.MP&&window.MP.netSnd)window.MP.netSnd(def.snd);emptied?renderHotbar():updHotLabels();updAmmo();
 }
 function updHotLabels(){document.querySelectorAll('#bottom .hot').forEach((el,i)=>{const it=slots[i],sm=el.querySelector('small');if(sm&&it)sm.textContent=`${i+1} · ${it.count>1?it.count:(itemDefs[it.id].short||itemDefs[it.id].name)}`})}
 function updAmmo(){const it=slots[selected],d=it&&itemDefs[it.id];
@@ -3264,9 +3282,11 @@ function meleeTargetP(){
 }
 function damagePlayer(id,dmg,x,y,z,head){
   const o=others[id];if(!o)return;
-  if(head)dmg=Math.round(dmg*1.5);
+  if(head===true)dmg=Math.min(60,Math.round(dmg*2.5));       // голова ×2.5 (сервер режет урон до 60 за удар)
+  else if(head===false)dmg=Math.max(1,Math.round(dmg*.8));    // тело ×0.8
   const g=o.g,now=performance.now();
   o.hp=Math.max(0,o.hp-dmg);o.flash=.18;o.lastHit=now;drawNick(o);
+  if(window.__ooHitMark)window.__ooHitMark(head===true,o.hp<=0);if(head!==undefined)sfx(o.hp<=0?'kill':head?'hithead':'hitbody');
   burst(x===undefined?g.position.x:x,y===undefined?g.position.y+1.3:y,z===undefined?g.position.z:z,10,3,BLOOD,.5,9);
   toast((head?'🎯 ':'⚔ ')+o.name+': −'+dmg+(o.hp<=0?' · убит':''),900);
   const h={to:id,dmg,seq:++hitSeq,t:now};sentHits.push(h);
@@ -3404,7 +3424,7 @@ function lootBagI(b){
   toast('🎒 Сумка '+b.n+': '+b.items.map(([id,c])=>itemDefs[id].icon+c).join(' '),3500);
   syncBags();updHud();
 }
-window.MP={peers:()=>others,playerAt:playerAtI,meleeTarget:meleeTargetP,damage:damagePlayer,groundY:id=>others[id]?others[id].g.position.y:0,dropBag,dropItem:dropItemI,nearBag:nearBagI,lootBag:lootBagI,
+window.MP={peers:()=>others,netSnd:k=>{if(socket&&socket.connected)socket.emit('snd',{k})},playerAt:playerAtI,meleeTarget:meleeTargetP,damage:damagePlayer,groundY:id=>others[id]?others[id].g.position.y:0,dropBag,dropItem:dropItemI,nearBag:nearBagI,lootBag:lootBagI,
   claimGift:(id,cb)=>{
     if(!socket||!socket.connected){cb('offline');return}
     socket.timeout(2500).emit('gift',{id},(err,res)=>{if(err)cb('offline');else cb(res&&res.ok?'ok':'taken')});
@@ -3457,6 +3477,12 @@ async function connect(){
     socket.on('state',onState);
     socket.on('b:snap',d=>{if(!d||!window.bSnap)return;try{window.bSnap(d)}catch(e){console.error(e);toast('Ошибка построек: '+e.message,4000)}});
     socket.on('hit',d=>{if(d)takeHit(d.from,d)});
+    socket.on('snd',d=>{   // чужой выстрел: громкость падает с расстоянием, звук глушится и смещается влево/вправо
+      if(!d||typeof d.k!=='string'||!started||!Number.isFinite(d.x)||!Number.isFinite(d.z))return;
+      const dx=d.x-player.x,dz=d.z-player.z,dist=Math.hypot(dx,dz);if(dist>260)return;
+      const f=Math.pow(1-dist/260,1.6),pan=dist>1?Math.max(-1,Math.min(1,(dx*Math.cos(player.yaw)-dz*Math.sin(player.yaw))/dist)):0;
+      sfx(d.k,.9*f,pan,Math.min(.85,dist/260));
+    });
     socket.on('b:furn',d=>{if(d&&window.bFurn)try{window.bFurn(d)}catch(e){}});
     socket.on('b:boom',d=>{if(d&&Number.isFinite(d.x)&&Number.isFinite(d.y)&&Number.isFinite(d.z))explode(d.x,d.y,d.z)});
     socket.on('chat',d=>{if(d&&window.ooChat)window.ooChat.add(d)});
@@ -3599,7 +3625,7 @@ const say=t=>{try{toast(t,1600)}catch(e){}};
 let god=false;
 
 // ---- ИГРОКИ: ВХ (рамки сквозь стены) и АИМ в голову. Включаются только из админ-панели ----
-let wh=false,aim=false,aimFov=35;
+let wh=false,aim=false,aimFov=20;const WH_MAX=250;
 const esp=document.createElement('canvas');esp.id='admEsp';
 esp.style.cssText='position:absolute;left:0;top:0;width:100%;height:100%;z-index:30;pointer-events:none;display:none';
 root.appendChild(esp);
@@ -3608,10 +3634,15 @@ const liveP=o=>o&&o.g&&o.active!==false&&o.hp>0;
 const peers=()=>(window.MP&&window.MP.peers&&window.MP.peers())||{};   // игроки других клиентов (others живёт в блоке мультиплеера)
 const espClear=()=>{ex.clearRect(0,0,esp.width,esp.height);esp.style.display='none'};
 window.__ooEsp=function(){
-  if(!wh||!started||layoutMode){if(esp.style.display!=='none')espClear();return}
+  if((!wh&&!aim)||!started||layoutMode){if(esp.style.display!=='none')espClear();return}
   const W=GAME_W(),H=GAME_H();
   if(esp.width!==W||esp.height!==H){esp.width=W;esp.height=H}
   esp.style.display='block';ex.clearRect(0,0,W,H);camera.updateMatrixWorld();const others=peers();
+  if(aim){   // круг аим-ФОВ: цели внутри него захватываются
+    const r=Math.min(Math.tan(aimFov*Math.PI/180)/Math.tan(camera.fov*Math.PI/360)*H/2,W);
+    ex.lineWidth=1.5;ex.strokeStyle='#ffffffb0';ex.beginPath();ex.arc(W/2,H/2,r,0,6.283);ex.stroke();
+  }
+  if(!wh)return;
   const proj=(x,y,z)=>{_ev.set(x,y,z).applyMatrix4(camera.matrixWorldInverse);if(_ev.z>-.1)return null;_ev.applyMatrix4(camera.projectionMatrix);return[(_ev.x*.5+.5)*W,(-_ev.y*.5+.5)*H]};
   ex.lineWidth=2;ex.font='bold 13px sans-serif';ex.textAlign='center';
   for(const id in others){
@@ -3620,28 +3651,47 @@ window.__ooEsp=function(){
     const h=bot[1]-top[1];if(h<4)continue;
     const w=h*.5,x=top[0]-w/2,y=top[1],hp=Math.max(0,Math.min(1,(o.hp||0)/100));
     const d=Math.round(Math.hypot(p.x-camera.position.x,p.y+1-camera.position.y,p.z-camera.position.z));
+    if(d>WH_MAX)continue;
     ex.strokeStyle='#ff4d3a';ex.strokeRect(x,y,w,h);
     ex.fillStyle='#000a';ex.fillRect(x-7,y,4,h);ex.fillStyle=hp>.5?'#5fe05f':hp>.25?'#f0c040':'#ff4d3a';ex.fillRect(x-7,y+h*(1-hp),4,h*hp);
     const hd=proj(p.x,p.y+1.7,p.z);if(hd){ex.beginPath();ex.arc(hd[0],hd[1],Math.max(2,h*.05),0,6.283);ex.stroke()}
     ex.fillStyle='#fff';ex.shadowColor='#000';ex.shadowBlur=3;ex.fillText((o.name||'игрок')+' · '+d+' м',top[0],y-5);ex.shadowBlur=0;
   }
 };
-// аим: ближайший к перекрестию живой игрок в конусе aimFov, наводимся на голову (с поправкой на падение стрелы)
+// аим: берём ближайшего к перекрестию игрока в конусе aimFov, но ТОЛЬКО если он виден (нет стен, деревьев, камней, рельефа на линии).
+// Целимся в голову, а если голова закрыта — в грудь. Видимость проверяем тем же projHit, что и пули, и кэшируем на ~90 мс.
+const _los={};
+function visH(id,o,cx,cy,cz,now){
+  const p=o.g.position,c=_los[id];
+  if(c&&now-c.t<90&&Math.abs(c.px-p.x)+Math.abs(c.pz-p.z)<.6)return c.h;
+  let h=0;
+  for(const hh of [1.7,1.15]){
+    const dx=p.x-cx,dy=p.y+hh-cy,dz=p.z-cz,L=Math.hypot(dx,dy,dz),n=Math.max(2,Math.ceil((L-.4)/.5));
+    let ok=true;
+    for(let i=1;i<n;i++){const f=i/n*(L-.4)/L;if(projHit(cx+dx*f,cy+dy*f,cz+dz*f)){ok=false;break}}
+    if(ok){h=hh;break}
+  }
+  _los[id]={t:now,h,px:p.x,pz:p.z};return h;
+}
 window.__ooAdminTick=function(dt){
   window.__ooAimPt=null;
   if(!aim||pHP<=0)return;
-  const others=peers();
+  const others=peers(),now=performance.now();
   const cx=camera.position.x,cy=camera.position.y,cz=camera.position.z,cp=Math.cos(player.pitch),
     fx=-Math.sin(player.yaw)*cp,fy=Math.sin(player.pitch),fz=-Math.cos(player.yaw)*cp,cosMin=Math.cos(aimFov*Math.PI/180);
-  let best=null,bc=cosMin;
+  const cand=[];
   for(const id in others){
     const o=others[id];if(!liveP(o))continue;
     const p=o.g.position,dx=p.x-cx,dy=p.y+1.7-cy,dz=p.z-cz,L=Math.hypot(dx,dy,dz);
     if(L<1||L>160)continue;
-    const c=(dx*fx+dy*fy+dz*fz)/L;if(c>bc){bc=c;best=o}
+    const c=(dx*fx+dy*fy+dz*fz)/L;if(c>cosMin)cand.push({id,o,c});
   }
+  if(!cand.length)return;
+  cand.sort((a,b)=>b.c-a.c);
+  let best=null,bh=0;
+  for(const q of cand){const h=visH(q.id,q.o,cx,cy,cz,now);if(h){best=q.o;bh=h;break}}   // закрытых стеной пропускаем
   if(!best)return;
-  const p=best.g.position;let hy=p.y+1.7;
+  const p=best.g.position;let hy=p.y+bh;
   const it=slots[selected],d=it&&itemDefs[it.id];
   if(d&&d.type==='ranged'&&d.g){const t=Math.hypot(p.x-cx,hy-cy,p.z-cz)/d.speed;hy+=.5*d.g*t*t}
   _ap.set(p.x,hy,p.z);window.__ooAimPt=_ap;
@@ -3709,7 +3759,7 @@ function panelView(){
    <div class="row"><button id="admNoclip" class="${window.__ooNoclip?'':'off'}">НОУКЛИП: ${window.__ooNoclip?'ВКЛ':'ВЫКЛ'}</button></div>
    <h4>ИГРОКИ</h4>
    <div class="row"><button id="admWh" class="${wh?'':'off'}">ВХ СКВОЗЬ СТЕНЫ: ${wh?'ВКЛ':'ВЫКЛ'}</button><button id="admAim" class="${aim?'':'off'}">АИМ В ГОЛОВУ: ${aim?'ВКЛ':'ВЫКЛ'}</button></div>
-   <div class="row"><span>Угол захвата аима</span><input id="admFov" type="range" min="5" max="90" step="5" value="${aimFov}"><b id="admFovV">${aimFov}°</b></div>
+   <div class="row"><span>Аим ФОВ</span><input id="admFov" type="range" min="3" max="60" step="1" value="${aimFov}"><b id="admFovV">${aimFov}°</b></div>
    <h4>СКОРОСТЬ ИГРОКА</h4>
    <div class="row"><input id="admSpd" type="range" min="3" max="30" step="1" value="${player.speed}"><b id="admSpdV">${player.speed}</b><button id="admSpdR">СБРОС</button></div>
    <h4>ВЫДАТЬ ПРЕДМЕТ</h4>

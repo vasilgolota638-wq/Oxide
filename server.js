@@ -538,6 +538,17 @@ setInterval(() => {
       io.to(d.to).emit('hit', { from: socket.id, to: d.to, dmg, seq: Math.floor(num(d.seq)) });
     });
 
+    // звук выстрела: рассылаем остальным с позицией стрелка (позицию берём свою, а не от клиента)
+    const SND_OK = new Set(['pistol', 'rifle', 'shotgun', 'bow', 'rocket']);
+    let sndT = [];
+    socket.on('snd', d => {
+      const me = players[socket.id];
+      if (!d || !me || !SND_OK.has(d.k)) return;
+      const now = Date.now(); sndT = sndT.filter(x => now - x < 1000);
+      if (sndT.length >= 12) return; sndT.push(now);
+      socket.broadcast.volatile.emit('snd', { k: d.k, x: me.x, z: me.z });
+    });
+
     // чат: не чаще раза в 0,7 с, до 120 символов
     let lastChat = 0;
     socket.on('chat', t => {
