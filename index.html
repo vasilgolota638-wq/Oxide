@@ -1277,10 +1277,12 @@ function shoot(def){
  camera.updateMatrixWorld();camera.getWorldDirection(_d);
  _o.set(.28,-.17,-.8).applyMatrix4(camera.matrixWorld);
  _t.copy(camera.position).addScaledVector(_d,60).sub(_o).normalize();       // целимся в точку у перекрестия
+ if(window.__ooAimPt)_t.copy(window.__ooAimPt).sub(_o).normalize();         // админ-аим: пуля летит прямо в голову цели
+ const SP=(window.__ooAimPt&&!(def.pellets>1))?0:def.spread;
  for(let i=0;i<(def.pellets||1);i++){
   const p=PROJ.find(q=>!q.on&&q.kind===def.kind);if(!p)break;
   p.on=true;p.wid=wid;p.dmg=def.dmg||20;p.life=def.life||(def.kind==='arrow'?2.5:.8);p.g=def.g||0;p.m.visible=true;p.m.position.copy(_o);
-  p.v.set(_t.x+(Math.random()-.5)*def.spread*2,_t.y+(Math.random()-.5)*def.spread*2,_t.z+(Math.random()-.5)*def.spread*2).normalize().multiplyScalar(def.speed);
+  p.v.set(_t.x+(Math.random()-.5)*SP*2,_t.y+(Math.random()-.5)*SP*2,_t.z+(Math.random()-.5)*SP*2).normalize().multiplyScalar(def.speed);
  }
  if(def.kind==='bullet'&&activeHeld&&activeHeld.userData.muzzle){flashM.position.copy(activeHeld.userData.rp).add(activeHeld.userData.muzzle);flashM.scale.setScalar(def.pellets>1?.9:.5);flashM.visible=true;flashT=.05}
  sfx(def.snd);emptied?renderHotbar():updHotLabels();updAmmo();
@@ -2951,8 +2953,8 @@ function animate(){requestAnimationFrame(animate);
  {const n=Math.max(1,Math.ceil(Math.hypot(dx,dz)/.1)),sx=dx/n,sz=dz/n;for(let s=0;s<n;s++){if(okP(player.x+sx,player.z))player.x+=sx;if(okP(player.x,player.z+sz))player.z+=sz}}
  // Если всё же оказался внутри стены (закрыли дверь на себе, телепорт, лаг) — выталкиваем на ближайшее свободное место.
  if(!window.__ooNoclip&&!canStandAt(player.x,player.z)){let done=false;for(let r=.1;r<=2.5&&!done;r+=.1)for(let a=0;a<24;a++){const ux=player.x+Math.cos(a*.2618)*r,uz=player.z+Math.sin(a*.2618)*r;if(canStandAt(ux,uz)){player.x=ux;player.z=uz;done=true;break}}}
- updateCamera();}
- menuCam(dt);frameTick(dt);if(started||(menuTick++%2===0))renderer.render(scene,camera)}
+ if(window.__ooAdminTick)window.__ooAdminTick(dt);updateCamera();}
+ menuCam(dt);frameTick(dt);if(started||(menuTick++%2===0))renderer.render(scene,camera);if(window.__ooEsp)window.__ooEsp()}
 // ================== НАСТРОЙКИ ГРАФИКИ: применение и меню ==================
 const _aaAtLoad=GFX.aa;let _shApplied=GFX.shadow;
 const waterLow=new THREE.MeshLambertMaterial({color:0x1d6a84,transparent:true,opacity:.9});
@@ -3402,7 +3404,7 @@ function lootBagI(b){
   toast('🎒 Сумка '+b.n+': '+b.items.map(([id,c])=>itemDefs[id].icon+c).join(' '),3500);
   syncBags();updHud();
 }
-window.MP={playerAt:playerAtI,meleeTarget:meleeTargetP,damage:damagePlayer,groundY:id=>others[id]?others[id].g.position.y:0,dropBag,dropItem:dropItemI,nearBag:nearBagI,lootBag:lootBagI,
+window.MP={peers:()=>others,playerAt:playerAtI,meleeTarget:meleeTargetP,damage:damagePlayer,groundY:id=>others[id]?others[id].g.position.y:0,dropBag,dropItem:dropItemI,nearBag:nearBagI,lootBag:lootBagI,
   claimGift:(id,cb)=>{
     if(!socket||!socket.connected){cb('offline');return}
     socket.timeout(2500).emit('gift',{id},(err,res)=>{if(err)cb('offline');else cb(res&&res.ok?'ok':'taken')});
@@ -3595,6 +3597,59 @@ const say=t=>{try{toast(t,1600)}catch(e){}};
 
 // ---- состояние админ-функций ----
 let god=false;
+
+// ---- ИГРОКИ: ВХ (рамки сквозь стены) и АИМ в голову. Включаются только из админ-панели ----
+let wh=false,aim=false,aimFov=35;
+const esp=document.createElement('canvas');esp.id='admEsp';
+esp.style.cssText='position:absolute;left:0;top:0;width:100%;height:100%;z-index:30;pointer-events:none;display:none';
+root.appendChild(esp);
+const ex=esp.getContext('2d'),_ev=new THREE.Vector3(),_ap=new THREE.Vector3();
+const liveP=o=>o&&o.g&&o.active!==false&&o.hp>0;
+const peers=()=>(window.MP&&window.MP.peers&&window.MP.peers())||{};   // игроки других клиентов (others живёт в блоке мультиплеера)
+const espClear=()=>{ex.clearRect(0,0,esp.width,esp.height);esp.style.display='none'};
+window.__ooEsp=function(){
+  if(!wh||!started||layoutMode){if(esp.style.display!=='none')espClear();return}
+  const W=GAME_W(),H=GAME_H();
+  if(esp.width!==W||esp.height!==H){esp.width=W;esp.height=H}
+  esp.style.display='block';ex.clearRect(0,0,W,H);camera.updateMatrixWorld();const others=peers();
+  const proj=(x,y,z)=>{_ev.set(x,y,z).applyMatrix4(camera.matrixWorldInverse);if(_ev.z>-.1)return null;_ev.applyMatrix4(camera.projectionMatrix);return[(_ev.x*.5+.5)*W,(-_ev.y*.5+.5)*H]};
+  ex.lineWidth=2;ex.font='bold 13px sans-serif';ex.textAlign='center';
+  for(const id in others){
+    const o=others[id];if(!liveP(o))continue;
+    const p=o.g.position,top=proj(p.x,p.y+1.95,p.z),bot=proj(p.x,p.y,p.z);if(!top||!bot)continue;
+    const h=bot[1]-top[1];if(h<4)continue;
+    const w=h*.5,x=top[0]-w/2,y=top[1],hp=Math.max(0,Math.min(1,(o.hp||0)/100));
+    const d=Math.round(Math.hypot(p.x-camera.position.x,p.y+1-camera.position.y,p.z-camera.position.z));
+    ex.strokeStyle='#ff4d3a';ex.strokeRect(x,y,w,h);
+    ex.fillStyle='#000a';ex.fillRect(x-7,y,4,h);ex.fillStyle=hp>.5?'#5fe05f':hp>.25?'#f0c040':'#ff4d3a';ex.fillRect(x-7,y+h*(1-hp),4,h*hp);
+    const hd=proj(p.x,p.y+1.7,p.z);if(hd){ex.beginPath();ex.arc(hd[0],hd[1],Math.max(2,h*.05),0,6.283);ex.stroke()}
+    ex.fillStyle='#fff';ex.shadowColor='#000';ex.shadowBlur=3;ex.fillText((o.name||'игрок')+' · '+d+' м',top[0],y-5);ex.shadowBlur=0;
+  }
+};
+// аим: ближайший к перекрестию живой игрок в конусе aimFov, наводимся на голову (с поправкой на падение стрелы)
+window.__ooAdminTick=function(dt){
+  window.__ooAimPt=null;
+  if(!aim||pHP<=0)return;
+  const others=peers();
+  const cx=camera.position.x,cy=camera.position.y,cz=camera.position.z,cp=Math.cos(player.pitch),
+    fx=-Math.sin(player.yaw)*cp,fy=Math.sin(player.pitch),fz=-Math.cos(player.yaw)*cp,cosMin=Math.cos(aimFov*Math.PI/180);
+  let best=null,bc=cosMin;
+  for(const id in others){
+    const o=others[id];if(!liveP(o))continue;
+    const p=o.g.position,dx=p.x-cx,dy=p.y+1.7-cy,dz=p.z-cz,L=Math.hypot(dx,dy,dz);
+    if(L<1||L>160)continue;
+    const c=(dx*fx+dy*fy+dz*fz)/L;if(c>bc){bc=c;best=o}
+  }
+  if(!best)return;
+  const p=best.g.position;let hy=p.y+1.7;
+  const it=slots[selected],d=it&&itemDefs[it.id];
+  if(d&&d.type==='ranged'&&d.g){const t=Math.hypot(p.x-cx,hy-cy,p.z-cz)/d.speed;hy+=.5*d.g*t*t}
+  _ap.set(p.x,hy,p.z);window.__ooAimPt=_ap;
+  const dx=p.x-cx,dy=hy-cy,dz=p.z-cz,ty=Math.atan2(-dx,-dz),tp=Math.max(-1.1,Math.min(1.1,Math.atan2(dy,Math.hypot(dx,dz))));
+  let da=ty-player.yaw;da=Math.atan2(Math.sin(da),Math.cos(da));
+  const k=1-Math.exp(-dt*18);
+  player.yaw+=da*k;player.pitch+=(tp-player.pitch)*k;
+};
 const TAG_KEY='oo_admin_tag',TAG_TXT={DEV:'РАЗРАБОТЧИК',MOD:'МОДЕРАТОР'};
 const getTag=()=>{try{const t=localStorage.getItem(TAG_KEY);if(!isAdmin())return '';if(t==='MOD')return 'MOD';if(t==='DEV'&&localStorage.getItem(DEVOK_KEY)===DEVTAG_HASH)return 'DEV';return ''}catch(e){return ''}};
 window.__ooNetName=()=>{const t=getTag();return t?'['+t+'] '+lbState.name:lbState.name};
@@ -3652,6 +3707,9 @@ function panelView(){
    <div class="row"><button id="admHeal">❤ ВЫЛЕЧИТЬ</button><button id="admGod" class="${god?'':'off'}">БЕССМЕРТИЕ: ${god?'ВКЛ':'ВЫКЛ'}</button></div>
    <h4>ДВИЖЕНИЕ</h4>
    <div class="row"><button id="admNoclip" class="${window.__ooNoclip?'':'off'}">НОУКЛИП: ${window.__ooNoclip?'ВКЛ':'ВЫКЛ'}</button></div>
+   <h4>ИГРОКИ</h4>
+   <div class="row"><button id="admWh" class="${wh?'':'off'}">ВХ СКВОЗЬ СТЕНЫ: ${wh?'ВКЛ':'ВЫКЛ'}</button><button id="admAim" class="${aim?'':'off'}">АИМ В ГОЛОВУ: ${aim?'ВКЛ':'ВЫКЛ'}</button></div>
+   <div class="row"><span>Угол захвата аима</span><input id="admFov" type="range" min="5" max="90" step="5" value="${aimFov}"><b id="admFovV">${aimFov}°</b></div>
    <h4>СКОРОСТЬ ИГРОКА</h4>
    <div class="row"><input id="admSpd" type="range" min="3" max="30" step="1" value="${player.speed}"><b id="admSpdV">${player.speed}</b><button id="admSpdR">СБРОС</button></div>
    <h4>ВЫДАТЬ ПРЕДМЕТ</h4>
@@ -3671,6 +3729,9 @@ function panelView(){
   const $=s=>shade.querySelector(s);
   $('#admX').onclick=()=>shade.classList.add('hidden');
   $('#admX2').onclick=()=>shade.classList.add('hidden');
+  $('#admWh').onclick=()=>{wh=!wh;if(!wh)espClear();say('ВХ: '+(wh?'ВКЛ':'ВЫКЛ'));panelView()};
+  $('#admAim').onclick=()=>{aim=!aim;say('Аим: '+(aim?'ВКЛ':'ВЫКЛ'));panelView()};
+  $('#admFov').oninput=e=>{aimFov=+e.target.value;$('#admFovV').textContent=aimFov+'°'};
   $('#admNoclip').onclick=()=>{window.__ooNoclip=!window.__ooNoclip;say('Ноуклип: '+(window.__ooNoclip?'ВКЛ':'ВЫКЛ'));panelView()};
   $('#admTagN').onclick=()=>setTag('');$('#admTagD').onclick=()=>{if(getTag()==='DEV')return;devPassView()};$('#admTagM').onclick=()=>setTag('MOD');
   $('#admHeal').onclick=()=>{pHP=100;updHud();say('❤ Здоровье 100')};
@@ -3690,7 +3751,7 @@ function panelView(){
   };
   $('#admTp').onclick=()=>tp(parseFloat($('#admX0').value),parseFloat($('#admZ0').value));
   $('#admSpawn').onclick=()=>tp(spawnX,spawnZ);
-  $('#admLogout').onclick=()=>{try{localStorage.removeItem(DEV_KEY)}catch(e){}god=false;window.__ooNoclip=false;try{localStorage.removeItem(TAG_KEY);localStorage.removeItem(DEVOK_KEY)}catch(e){}lbRefresh();player.speed=7;try{localStorage.removeItem(POS_KEY)}catch(e){}btn.classList.add('hidden');shade.classList.add('hidden');say('Админка отключена на этом устройстве')};
+  $('#admLogout').onclick=()=>{try{localStorage.removeItem(DEV_KEY)}catch(e){}god=false;wh=false;aim=false;espClear();window.__ooNoclip=false;try{localStorage.removeItem(TAG_KEY);localStorage.removeItem(DEVOK_KEY)}catch(e){}lbRefresh();player.speed=7;try{localStorage.removeItem(POS_KEY)}catch(e){}btn.classList.add('hidden');shade.classList.add('hidden');say('Админка отключена на этом устройстве')};
 }
 
 // Закрытие: тап по тёмному фону или Esc
