@@ -148,6 +148,17 @@ input,textarea{-webkit-user-select:text;user-select:text}
 #runBtn{position:fixed;left:186px;bottom:22px;width:66px;height:66px;border-radius:50%;border:3px solid #fff9;background:#0004;color:#fff;font:bold 12px sans-serif;touch-action:none;pointer-events:auto;z-index:20}
 #runBtn.on{background:#c4912ccc}
 </style>
+<style>
+#panelShade.inv{background:#0000!important;padding:0!important}
+#panelShade.inv .panel{width:100%!important;height:100%!important;max-width:none!important;max-height:none!important;margin:0!important;padding:0!important;background:none!important;border:0!important;box-shadow:none!important;overflow:hidden!important}
+#panelShade.inv .panelHead{display:none}
+#panelShade.inv #panelContent{position:relative;width:100%;height:100%;color:#fff;font:bold 2.4vmin sans-serif}
+.iv{position:absolute}.iv h3{margin:0 0 1vmin;font-size:4.4vmin;text-shadow:0 1px 3px #000}
+.ivBox{background:#0006;padding:1.6vmin;display:grid;gap:1vmin}
+.ic{position:relative;width:12.4vmin;height:12.4vmin;background:#0005;display:flex;align-items:center;justify-content:center;font-size:6vmin}
+.ic.selected{background:#3a78c2aa}.ic small{position:absolute;right:4px;bottom:2px;font-size:2.4vmin}
+.ivBtn{width:11vmin;height:11vmin;border-radius:50%;border:3px solid #fff;background:#0005;color:#fff;font-size:5vmin;padding:0}
+</style>
 </head>
 <body>
 <div id="gameRoot">
@@ -1171,7 +1182,7 @@ const itemDefs={
 };
 // Первые пять ячеек — быстрые слоты, остальные пятнадцать — рюкзак.
 // Это один общий инвентарь: предмет можно перетащить или переместить нажатием.
-let slots=Array(20).fill(null);slots[0]={id:'axe',count:1};slots[1]={id:'hrifle',count:1};slots[2]={id:'bullet',count:30};
+let slots=Array(29).fill(null);slots[0]={id:'axe',count:1};slots[1]={id:'hrifle',count:1};slots[2]={id:'bullet',count:30};
 let started=false,locked=false,selected=0,axeEquipped=true,heldKind='axe',pickedSlot=null;
 const clock=new THREE.Clock();
 
@@ -1603,7 +1614,7 @@ function gather(){
  else if(o.ore)toast(o.hp<=0?(o.ore==='iron'?'Железо добыто: +30 железной руды':'Сера добыта: +20 серной руды'):(o.ore==='iron'?'Удар по железу':'Удар по сере')+' ('+Math.max(0,Math.round(10-o.hp))+'/10)');
   else toast(o.hp<=0?'Камень добыт: +50 камня'+(def.ore?', +'+def.ore+' металла':''):'Удар по камню');
 }
-function makePanel(title,html){document.querySelector('#panelTitle').textContent=title;document.querySelector('#panelContent').innerHTML=html;document.querySelector('#panelShade').classList.remove('hidden')}
+function makePanel(title,html){document.querySelector('#panelShade').classList.remove('inv');document.querySelector('#panelTitle').textContent=title;document.querySelector('#panelContent').innerHTML=html;document.querySelector('#panelShade').classList.remove('hidden')}
 function equipAxe(){
  const i=slots.findIndex(x=>x?.id==='axe');if(i>=0&&i<5){closePanel();selectSlot(i)}
  else if(i>=5)toast('Перемести топор в один из быстрых слотов');
@@ -1626,13 +1637,30 @@ function dropSlot(i,mode){
  if(!window.MP.dropItem(id,n))return;
  sl.count-=n;if(sl.count<=0){slots[i]=null;pickedSlot=null}
  renderHotbar();selectSlot(selected,true);sfx('craft');toast('🗑 Выброшено: '+itemDefs[id].icon+' '+itemDefs[id].name+' ×'+n,1800);inventoryPanel()}
+let ivR,ivScene,ivCam,ivMan;
+function ivDraw(){
+ if(!ivR){ivR=new THREE.WebGLRenderer({alpha:true,antialias:true});ivR.setPixelRatio(2);ivR.setSize(240,480,false);ivR.outputColorSpace=THREE.SRGBColorSpace;
+  ivScene=new THREE.Scene();ivScene.add(new THREE.HemisphereLight(0xffffff,0x665544,2));const d=new THREE.DirectionalLight(0xffffff,1.5);d.position.set(1,2,3);ivScene.add(d);
+  ivCam=new THREE.PerspectiveCamera(30,.5,.1,20);ivCam.position.set(0,.95,4.2);
+  const c=ivR.domElement;c.style.cssText='width:26vmin;height:52vmin;touch-action:none';let px=null;
+  c.onpointerdown=e=>{px=pointerXY(e).x;c.setPointerCapture(e.pointerId)};c.onpointerup=()=>px=null;
+  c.onpointermove=e=>{if(px===null)return;const x=pointerXY(e).x;ivMan.rotation.y+=(x-px)*.02;px=x;ivR.render(ivScene,ivCam)}}
+ if(!ivMan||(SURV&&!ivMan.userData.shinL)){if(ivMan)ivScene.remove(ivMan);ivMan=makeRemote('');scene.remove(ivMan);ivMan.traverse(o=>{if(o.isSprite)o.visible=false});ivMan.position.set(0,0,0);ivMan.rotation.y=Math.PI;ivScene.add(ivMan)}
+ document.querySelector('#invChar').appendChild(ivR.domElement);ivR.render(ivScene,ivCam);
+}
 function inventoryPanel(){
- const cells=slots.map((item,i)=>`<div class="cell ${i===pickedSlot?'selected':''} ${i<5?'quick':''}" data-slot="${i}" draggable="${!!item}">
- ${item?`<b>${itemDefs[item.id].icon}</b>${itemDefs[item.id].name}<strong>${item.count}</strong>`:`<span class="muted">${i<5?'БЫСТРЫЙ '+(i+1):'Пусто'}</span>`}
- </div>`).join('');
- const ps=pickedSlot!==null?slots[pickedSlot]:null,bs='flex:1;margin:0;padding:10px 4px;font-size:12px',
-  dropRow=ps?`<div class="recipe"><span>${itemDefs[ps.id].icon} <b>${itemDefs[ps.id].name}</b> ×${ps.count}</span></div><div style="display:flex;gap:6px"><button class="menuBtn alt" style="${bs}" data-drop="one">🗑 ВЫБРОСИТЬ 1</button>${ps.count>2?`<button class="menuBtn alt" style="${bs}" data-drop="half">🗑 ПОЛОВИНУ</button>`:''}<button class="menuBtn alt" style="${bs}" data-drop="all">🗑 ВСЁ</button></div>`:'';
- makePanel('ИНВЕНТАРЬ',`<p class="muted">Первые 5 ячеек — быстрые слоты. Перетаскивай предметы мышью или нажми на предмет, затем на свободную ячейку. Выбранный предмет можно выбросить — он ляжет на землю, его можно подобрать снова (СОБРАТЬ).</p><div class="grid">${cells}</div>${dropRow}`);
+ const cell=i=>{const it=slots[i];return`<div class="ic ${i===pickedSlot?'selected':''}" data-slot="${i}" draggable="${!!it}">${it?itemDefs[it.id].icon+(it.count>1?`<small>${it.count}</small>`:''):''}</div>`};
+ const range=(a,n)=>Array.from({length:n},(_,k)=>cell(a+k)).join('');
+ const ps=pickedSlot!==null?slots[pickedSlot]:null;
+ makePanel('ИНВЕНТАРЬ',`
+ <div class="iv" style="left:14%;top:14%"><h3>ПЕРСОНАЖ</h3><div class="ivBox" style="grid-template-columns:26vmin 12.4vmin"><div id="invChar" style="grid-row:span 4"></div>${'<div class="ic"></div>'.repeat(4)}</div></div>
+ <div class="iv" style="right:8%;top:14%"><h3>ИНВЕНТАРЬ</h3><div class="ivBox" style="grid-template-columns:repeat(6,12.4vmin)">${range(5,24)}</div></div>
+ <div class="iv" style="left:50%;bottom:2%;transform:translateX(-50%);display:flex;gap:1vmin">${range(0,5)}</div>
+ <div class="iv" style="right:8%;top:2%;display:flex;gap:2vmin"><button class="ivBtn" style="border-color:#f2c94c">🧰</button><button class="ivBtn" id="ivCraft">⚒</button><button class="ivBtn" id="ivClose">✕</button></div>
+ ${ps?`<div class="iv" style="right:8%;bottom:17%;display:flex;gap:1vmin;align-items:center"><span>${itemDefs[ps.id].name} ×${ps.count}</span><button class="menuBtn alt" style="margin:0;padding:8px" data-drop="one">ВЫБРОСИТЬ 1</button><button class="menuBtn alt" style="margin:0;padding:8px" data-drop="all">ВСЁ</button></div>`:''}`);
+ document.querySelector('#panelShade').classList.add('inv');
+ document.querySelector('#ivClose').onclick=closePanel;document.querySelector('#ivCraft').onclick=craftPanel;
+ try{ivDraw()}catch(e){console.warn(e)}
  document.querySelectorAll('[data-drop]').forEach(b=>b.onclick=()=>dropSlot(pickedSlot,b.dataset.drop));
  document.querySelectorAll('[data-slot]').forEach(el=>{
   const i=Number(el.dataset.slot);
@@ -1643,7 +1671,7 @@ function inventoryPanel(){
   el.ondrop=e=>{e.preventDefault();el.classList.remove('dragover');const from=Number(e.dataTransfer.getData('text/plain'));moveSlot(from,i);pickedSlot=null};
  });
 }
-function closePanel(){lootClose();document.querySelector('#panelShade').classList.add('hidden')}
+function closePanel(){document.querySelector('#panelShade').classList.remove('inv');lootClose();document.querySelector('#panelShade').classList.add('hidden')}
 document.querySelector('#closePanel').onclick=closePanel;
 document.querySelector('#invBtn').onclick=inventoryPanel;document.querySelector('#craftBtn').onclick=craftPanel;
 
