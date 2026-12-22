@@ -340,7 +340,7 @@ function act(sock, m) {
       const p = tbl[key], need = [1, 2, 4][p.tier | 0] || 1;   // дерево 1 ракета, камень 2, металл 4
       p.hit = (p.hit | 0) + 1;
       if (num(m.y)) sock.broadcast.emit('b:boom', { x: m.x, y: m.y, z: m.z });
-      if (p.hit >= need) { delete tbl[key]; changed(); return { ok: true, gone: 1 }; }
+      if (p.hit >= need) { delete tbl[key]; const bags = m.k === 'floor' ? dropWards(p) : []; changed(); return { ok: true, gone: 1, bags }; }
       dirty(); return { ok: true, hit: p.hit, need };
     }
 
@@ -364,7 +364,7 @@ function act(sock, m) {
         const f = S.floors[m.i + ',' + m.j]; if (!f) return no('Нет такой детали'); if (!near(sock, f.i * BS, f.j * BS, 14)) return no('Слишком далеко');
         { const ac = access(uid, f.i * BS, f.j * BS, f.own); if (!ac.ok) return no(ac.msg); }
         if (edges(f.i, f.j).some(k => S.walls[k]) || S.roofs[f.i + ',' + f.j] || [0, 1, 2, 3].some(d => S.stairs[f.i + ',' + f.j + ',' + d])) return no('Сначала убери стены, крышу и лестницу');
-        delete S.floors[m.i + ',' + m.j];
+        delete S.floors[m.i + ',' + m.j]; const bags = dropWards(f); changed(); return { ok: true, bags };
       } else if (m.k === 'roof') {
         const r = S.roofs[m.i + ',' + m.j]; if (!r) return no('Нет такой детали'); if (!near(sock, r.i * BS, r.j * BS, 14)) return no('Слишком далеко');
         { const ac = access(uid, r.i * BS, r.j * BS, r.own); if (!ac.ok) return no(ac.msg); }
@@ -390,6 +390,17 @@ function act(sock, m) {
     }
   }
   return { ok: false, msg: 'Неизвестная команда' };
+}
+
+// фундамент сломан: всё, что стояло на нём, ломается, содержимое возвращается для мешочков
+function dropWards(f) {
+  const bags = [];
+  for (const a of Object.values(S.wards)) {
+    if (Math.abs(a.x - f.i * BS) > BS / 2 || Math.abs(a.z - f.j * BS) > BS / 2 || a.y < f.bot - .2 || a.y > f.top + .6) continue;
+    if (a.items.length) bags.push({ x: a.x, z: a.z, items: a.items });
+    delete S.wards[a.id];
+  }
+  return bags;
 }
 
 // ---------- снимок для конкретного игрока (коды и чужое содержимое НЕ отправляются) ----------
@@ -461,7 +472,7 @@ setInterval(() => {
   function cleanBags(a) {
     const out = [];
     if (!Array.isArray(a)) return out;
-    for (const b of a.slice(0, 5)) {
+    for (const b of a.slice(0, 12)) {
       if (!b || typeof b.i !== 'string') continue;
       const it = [];
       if (Array.isArray(b.it)) {
