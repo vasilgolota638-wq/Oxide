@@ -2382,7 +2382,7 @@ const bMetalTex=NZ.paint(128,128,(u,v,x,y)=>{   // листовая сталь: 
 bTierStone.map=bStoneTex;bTierStone.bumpMap=bStoneTex;bTierStone.bumpScale=2;bTierStone.color.set(0xffffff);bTierStone.roughness=.95;bTierStone.needsUpdate=true;
 bTierMetal.map=bMetalTex;bTierMetal.bumpMap=bMetalTex;bTierMetal.bumpScale=1;bTierMetal.color.set(0xffffff);bTierMetal.metalness=.5;bTierMetal.roughness=.5;bTierMetal.needsUpdate=true;
 const TIERMATS=[bMatWood,bTierStone,bTierMetal];
-function bTier(r,t){t=t|0;if(!r||(r.tier||0)===t)return;r.tier=t;r.m.traverse(c=>{if(c.isMesh&&TIERMATS.includes(c.material))c.material=TIERMATS[t]});shadowDirty=true}
+function bTier(r,t){t=t|0;if(!r||(r.tier||0)===t)return;r.tier=t;r.m.traverse(c=>{if(c.isMesh&&TIERMATS.includes(c.userData._om||c.material)){c.userData._om=null;c.material=TIERMATS[t]}});shadowDirty=true}
 function mkRoof(){const g=new THREE.Group();bBox(g,BS-.02,.18,BS-.02,0,BWH+.09,0,bMatWood);return g}
 function mkBox(){const g=new THREE.Group();
  bBox(g,.9,.62,.9,0,.31,0,bMatWard);
