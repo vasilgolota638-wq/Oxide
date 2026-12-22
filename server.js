@@ -354,7 +354,7 @@ function act(sock, m) {
         tbl = S.walls; key = m.o + ',' + m.i + ',' + m.j; [cx, cz] = wpos(m.o, m.i, m.j);
       } else return no('Ошибка');
       const p = tbl[key]; if (!p) return no('Нет такой детали'); if (!near(sock, cx, cz, 14)) return no('Слишком далеко');
-      { const ac = access(uid, cx, cz, p.own); if (!ac.ok) return no(ac.msg); }
+      { const ac = access(uid, cx, cz); if (!ac.ok) return no(ac.msg); }
       if ((p.tier | 0) >= 2) return no('Уже металл');
       p.tier = (p.tier | 0) + 1; p.hit = 0; changed(); return { ok: true, tier: p.tier };
     }

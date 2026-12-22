@@ -1592,6 +1592,7 @@ function openGift(g){
 // ---------- использование предмета (кнопка СОБРАТЬ / E) ----------
 function useItem(){
  if(!started||layoutMode)return;
+ if(slots[selected]&&slots[selected].id==='mallet'){try{bUse()}catch(e){console.error(e);toast('Ошибка киянки: '+e.message,4000)}return}
  const g=nearGift();if(g){openGift(g);return}
  const cr=nearCrate();if(cr){openCrate(cr);return}
  const bg=window.MP?window.MP.nearBag():null;if(bg){window.MP.lootBag(bg);return}
@@ -2327,7 +2328,7 @@ let bMode='floor',bDirty=false,bLastUse=0,_bHeldPrev,_bInfoT=0;
 const bShadow=GFX.shadow>0;
 const bOnline=()=>!!(window.BNET&&window.BNET.ok());
 const bNet=(m,cb)=>{if(window.BNET)window.BNET.emit(m,cb);else if(cb)cb(null)};
-window.__bUid=(()=>{try{let u=localStorage.getItem('oo_uid');if(!/^[0-9a-f]{32}$/.test(u||'')){u=[...crypto.getRandomValues(new Uint8Array(16))].map(b=>b.toString(16).padStart(2,'0')).join('');localStorage.setItem('oo_uid',u)}return u}catch(e){return ''}})();
+window.__bUid=(()=>{let u='';try{u=localStorage.getItem('oo_uid')||''}catch(e){}if(!/^[0-9a-f]{32}$/.test(u)){u=[...crypto.getRandomValues(new Uint8Array(16))].map(b=>b.toString(16).padStart(2,'0')).join('');try{localStorage.setItem('oo_uid',u)}catch(e){}}return u})();
 const BPRIV_R=30;
 function bAccess(x,z){if(!bOnline())return true;for(const a of bWard)if(a.kind==='ward'&&a.priv===false&&Math.hypot(a.x-x,a.z-z)<BPRIV_R)return false;return true}
 const bNoAcc='🔒 Нужен доступ в шкафу рядом';
@@ -2647,7 +2648,7 @@ function bDemolishNet(h){
 // берём ту деталь, в которую реально смотрит прицел (по поверхности, а не по центру)
 const bRay=new THREE.Raycaster();
 function bLook(maxD){
- const list=bPieces();camera.updateMatrixWorld();bRay.setFromCamera({x:0,y:0},camera);bRay.far=maxD;
+ const list=bPieces().filter(e=>!window.__mUp||(e.t!=='ward'&&e.t!=='stairs'));camera.updateMatrixWorld();bRay.setFromCamera({x:0,y:0},camera);bRay.far=maxD;
  let best=null,bd=1e9;
  for(const e of list){if(!e.o.m)continue;e.o.m.updateMatrixWorld(true);
   const hit=bRay.intersectObject(e.o.m,true).find(h=>h.object.isMesh&&h.object.visible);
