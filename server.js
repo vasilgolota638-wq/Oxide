@@ -338,10 +338,35 @@ function act(sock, m) {
       if (!near(sock, cx, cz, 200)) return no('Слишком далеко');
       if (Math.hypot(m.x - cx, m.z - cz) > 4) return no('Мимо');
       const p = tbl[key], need = [1, 2, 4][p.tier | 0] || 1;   // дерево 1 ракета, камень 2, металл 4
-      p.hit = (p.hit | 0) + 1;
+      p.hit = (p.hit || 0) + 1 / need;
       if (num(m.y)) sock.broadcast.emit('b:boom', { x: m.x, y: m.y, z: m.z });
-      if (p.hit >= need) { delete tbl[key]; const bags = m.k === 'floor' ? dropWards(p) : []; changed(); return { ok: true, gone: 1, bags }; }
-      dirty(); return { ok: true, hit: p.hit, need };
+      if (p.hit >= .999) { delete tbl[key]; const bags = m.k === 'floor' ? dropWards(p) : []; changed(); return { ok: true, gone: 1, bags }; }
+      dirty(); return { ok: true, hit: Math.max(1, Math.floor(p.hit * need)), need };
+    }
+
+    case 'c4': {                           // С4: взрыв через 8 с, дерево и камень 1 шт, металл 2
+      if (![m.x, m.y, m.z, m.nx, m.ny, m.nz].every(num) || !int(m.i) || !int(m.j)) return no('Ошибка');
+      let tbl, key;
+      if (m.k === 'floor' || m.k === 'roof') { tbl = m.k === 'floor' ? S.floors : S.roofs; key = m.i + ',' + m.j; }
+      else if (m.k === 'wall' && (m.o === 0 || m.o === 1)) { tbl = S.walls; key = m.o + ',' + m.i + ',' + m.j; }
+      else return no('Ошибка');
+      const p = tbl[key]; if (!p) return no('Нет такой детали');
+      const [cx, cz] = m.k === 'wall' ? wpos(m.o, m.i, m.j) : [m.i * BS, m.j * BS];
+      if (!near(sock, m.x, m.z, 7) || Math.hypot(m.x - cx, m.z - cz) > 3) return no('Слишком далеко');
+      const now = Date.now(); if (now - (sock.lastC4 || 0) < 500) return no('Слишком часто'); sock.lastC4 = now;
+      const d = { x: m.x, y: m.y, z: m.z, nx: m.nx, ny: m.ny, nz: m.nz };
+      io.emit('b:c4', d);
+      setTimeout(() => {
+        io.emit('b:boom', d);
+        if (tbl[key] !== p) return;          // деталь уже снесли
+        p.hit = (p.hit || 0) + 1 / ([1, 1, 2][p.tier | 0] || 1);
+        if (p.hit < .999) return dirty();
+        delete tbl[key];
+        const bags = m.k === 'floor' ? dropWards(p) : [];
+        if (bags.length) (sock.connected ? sock : io).emit('b:bags', bags);
+        changed();
+      }, 8000);
+      return { ok: true };
     }
 
     case 'up': {                           // киянка: улучшение своей детали (дерево → камень → металл)
