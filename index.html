@@ -3224,38 +3224,49 @@ remake('shotgun',g=>{
 // ---- Штурмовая винтовка ----
 // охотничья винтовка: тёмное дерево, воронёный ствол, рукоять затвора с шаром
 mkHeld('hrifle',g=>{
- const c=document.createElement('canvas');c.width=c.height=128;const x=c.getContext('2d');
- x.fillStyle='#4b2517';x.fillRect(0,0,128,128);for(let i=0;i<110;i++){x.fillStyle=['#25120a','#6a3820','#3a1a10'][i%3];x.fillRect((i*47)%128,(i*29)%40,1+i%3,60+i%70)}
- const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;
+  const c=document.createElement('canvas');c.width=512;c.height=128;const x=c.getContext('2d');
+  x.fillStyle='#5a2e18';x.fillRect(0,0,512,128);
+  for(let i=0;i<170;i++){const y=(i*37)%128;x.strokeStyle=['#2a140a','#7c4524','#3d1d0e','#8f5730'][i%4];x.globalAlpha=.3+(i%5)*.12;x.lineWidth=.6+i%3;x.beginPath();x.moveTo(0,y);
+   for(let u=0;u<=512;u+=32)x.lineTo(u,y+Math.sin(u*.0245+i*.7)*(1+i%4));x.stroke()}
+  const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;t.wrapS=t.wrapT=THREE.RepeatWrapping;t.repeat.set(1.6,5);t.anisotropy=8;
  const M=(color,r,m)=>new THREE.MeshStandardMaterial({color,roughness:r,metalness:m,flatShading:true});
- const wood=new THREE.MeshStandardMaterial({map:t,roughness:.75,flatShading:true}),black=M(0x17181a,.5,.5),dark=M(0x2a2b2e,.45,.6),band=M(0x3a1a17,.7,.2),skin=M(0xc98d70,.8,0);
+  const wood=new THREE.MeshStandardMaterial({map:t,roughness:.42,metalness:.05}),skin=M(0xc98d70,.8,0),
+   glass=new THREE.MeshStandardMaterial({color:0x2b5f86,roughness:.04,metalness:.9,emissive:0x0a1c2c});
  const V=(a)=>new THREE.Vector3(...a),add=(geo,m,pos=[0,0,0])=>{const o=new THREE.Mesh(geo,m);o.position.set(...pos);g.add(o);return o};
  // гранёный отрезок между двумя точками
  const rod=(a,b,r1,r2,m,n=8)=>{const A=V(a),d=V(b).sub(A),o=add(new THREE.CylinderGeometry(r2,r1,d.length(),n),m);o.position.copy(A).addScaledVector(d,.5);o.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),d.normalize());return o};
  const ball=(pos,r,m)=>add(new THREE.IcosahedronGeometry(r,1),m,pos);
- // ложа и приклад
- rod([0,-.038,.1],[0,-.028,-.52],.047,.034,wood);rod([0,-.038,.1],[.015,-.075,.26],.047,.042,wood);rod([.015,-.075,.26],[.04,-.13,.52],.042,.066,wood);
- // ствол, накладки и кольца
- rod([0,.015,-.2],[0,.015,-.88],.022,.017,black);rod([0,.015,-.82],[0,.015,-.9],.025,.025,black);
- rod([0,.008,-.22],[0,.008,-.48],.033,.03,black);
- for(const[z,r]of[[-.22,.041],[-.3,.038],[-.47,.036],[-.6,.028]])rod([0,.008,z],[0,.008,z-.035],r,r,z===-.3?dark:black);
- // ствольная коробка
- rod([0,.014,.07],[0,.014,-.2],.038,.038,black);for(const z of[.05,-.03,-.16])rod([0,.014,z],[0,.014,z-.025],.045,.045,z===-.03?band:dark);
- // мушка с двумя ушками и прицельная планка
- rod([0,.03,-.87],[0,.072,-.87],.006,.004,black);for(const k of[-1,1])rod([k*.012,.03,-.82],[k*.028,.066,-.82],.006,.004,black);
- add(new THREE.BoxGeometry(.036,.022,.07),black,[0,.052,-.27]);
- // затвор: отдельная группа, чтобы передёргивался после выстрела
- const bolt=new THREE.Group();bolt.name='bolt';bolt.position.y=.014;g.add(bolt);
- const steel=M(0x8d9196,.3,.9),brass=M(0xb08a45,.35,.85);
- for(const o of[rod([.02,.02,.04],[.075,.035,.055],.013,.012,black),rod([.075,.035,.055],[.108,.008,.075],.012,.011,black),ball([.075,.035,.055],.013,black),ball([.125,-.004,.082],.031,black),
-  rod([0,.014,.07],[0,.014,.12],.019,.019,dark),rod([0,.014,.12],[0,.014,.14],.012,.009,steel),add(new THREE.BoxGeometry(.028,.095,.026),black,[.012,-.022,.125])]){o.position.y-=.014;bolt.add(o)}
- // латунь, затыльник, антабки и ремень
- for(const z of[-.52,-.2])rod([0,-.018,z],[0,-.018,z-.014],.043,.043,brass);
- rod([.04,-.13,.52],[.042,-.134,.54],.068,.068,brass);
- for(const[px,py,pz]of[[-.035,-.05,-.55],[-.02,-.13,.36]])add(new THREE.TorusGeometry(.014,.004,6,10),steel,[px,py,pz]).rotation.y=Math.PI/2;
- const sling=new THREE.CatmullRomCurve3([V([-.035,-.06,-.55]),V([-.09,-.2,-.2]),V([-.08,-.24,.12]),V([-.02,-.14,.36])]);
- add(new THREE.TubeGeometry(sling,24,.011,5),M(0x5a3b22,.9,0));
- add(new THREE.TorusGeometry(.03,.006,6,10),black,[0,-.085,.04]).rotation.y=Math.PI/2;
+  // ложа, шейка и приклад — единый скруглённый профиль [z,y]
+  {const s=new THREE.Shape();[[-.56,-.004],[.06,-.004],[.12,-.012],[.19,-.046],[.28,-.036],[.38,-.032],[.54,-.052],[.54,-.19],[.46,-.182],[.27,-.128],[.21,-.148],[.155,-.136],[.11,-.078],[.02,-.064],[-.2,-.064],[-.52,-.048],[-.56,-.028]]
+    .forEach(([z,y],i)=>i?s.lineTo(-z,y):s.moveTo(-z,y));
+   const ge=new THREE.ExtrudeGeometry(s,{depth:.038,bevelEnabled:true,bevelThickness:.015,bevelSize:.012,bevelOffset:-.012,bevelSegments:5});
+   ge.translate(0,0,-.019);ge.rotateY(Math.PI/2);add(ge,wood)}
+  add(new THREE.BoxGeometry(.058,.14,.016),darkM,[0,-.121,.545]); // затыльник
+  // длинный воронёный ствол, дульный срез, кольцо цевья, мушка
+  rod([0,.015,-.19],[0,.015,-.9],.022,.0135,blued,24);rod([0,.015,-.89],[0,.015,-.922],.017,.017,blued,24);
+  rod([0,.015,-.921],[0,.015,-.9235],.008,.008,darkM,16);
+  rod([0,-.012,-.505],[0,-.012,-.525],.037,.037,blued,24);
+  add(new THREE.BoxGeometry(.005,.018,.012),steel,[0,.036,-.875]);
+  // ствольная коробка, окно выброса, магазин, спуск
+  rod([0,.014,.07],[0,.014,-.2],.028,.028,blued,24);
+  add(new THREE.BoxGeometry(.006,.018,.075),steel,[.0265,.022,-.06]);
+  add(new THREE.BoxGeometry(.036,.008,.095),blued,[0,-.067,-.035]);
+  add(new THREE.TorusGeometry(.028,.004,8,24),blued,[0,-.079,.06]).rotation.y=Math.PI/2;
+  add(new THREE.BoxGeometry(.006,.028,.008),steel,[0,-.078,.058]).rotation.x=-.3;
+  // оптический прицел: труба, окуляр, объектив, барабанчики, кольца, стёкла
+  const Y=.082,sc=(a,b,r1,r2,m=blued)=>rod([0,Y,a],[0,Y,b],r1,r2,m,28);
+  sc(.02,-.24,.016,.016);sc(.02,.052,.016,.026);sc(.052,.095,.027,.027);sc(.08,.093,.029,.029,darkM);
+  sc(-.24,-.29,.016,.032);sc(-.29,-.355,.033,.033);
+  add(new THREE.CircleGeometry(.022,28),glass,[0,Y,.0955]);add(new THREE.CircleGeometry(.028,28),glass,[0,Y,-.3555]).rotation.y=Math.PI;
+  rod([0,Y,-.1],[0,Y+.033,-.1],.012,.012,darkM,20);rod([0,Y,-.1],[.033,Y,-.1],.012,.012,darkM,20);
+  for(const z of[-.025,-.185]){sc(z,z-.018,.021,.021,darkM);add(new THREE.BoxGeometry(.018,.03,.018),darkM,[0,.052,z-.009])}
+  // затвор: отдельная группа, передёргивается после выстрела
+  const bolt=new THREE.Group();bolt.name='bolt';bolt.position.y=.014;g.add(bolt);
+  for(const o of[rod([.022,.014,.045],[.07,-.004,.06],.008,.007,steel,16),ball([.077,-.007,.063],.016,blued),
+   rod([0,.014,.07],[0,.014,.112],.02,.018,steel,24),rod([0,.014,.112],[0,.014,.132],.012,.009,darkM,16)]){o.position.y-=.014;bolt.add(o)}
+  // антабки и кожаный ремень
+  for(const[py,pz]of[[-.062,-.45],[-.165,.4]])add(new THREE.TorusGeometry(.013,.003,8,16),steel,[0,py,pz]).rotation.y=Math.PI/2;
+  add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3([V([0,-.072,-.45]),V([-.07,-.19,-.2]),V([-.07,-.25,.15]),V([0,-.175,.4])]),32,.009,8),M(0x5a3b22,.9,0));
  // левая рука снизу-слева
  rod([-.5,-.34,.14],[-.24,-.21,-.14],.085,.06,skin,9);rod([-.24,-.21,-.14],[-.075,-.095,-.36],.06,.035,skin,9);ball([-.24,-.21,-.14],.06,skin);
  rod([-.075,-.095,-.36],[-.015,-.075,-.43],.038,.042,skin,7);
