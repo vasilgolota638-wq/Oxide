@@ -1201,7 +1201,7 @@ for(const c of colliders)gAdd(gridCol,c.x0-.4,c.x1+.4,c.z0-.4,c.z1+.4,c);
 // Каждый запуск — новая случайная точка появления на свободном пляже.
 const spawnAngle=Math.random()*Math.PI*2,spawnRadius=(124+Math.random()*12)*ISLAND_K;
 const spawnX=Math.cos(spawnAngle)*spawnRadius,spawnZ=Math.sin(spawnAngle)*spawnRadius;
-const player={x:spawnX,z:spawnZ,yaw:Math.atan2(spawnX,spawnZ),pitch:0,speed:7};camera.position.set(player.x,terrainHeight(player.x,player.z)+1.72,player.z);
+const player={x:spawnX,z:spawnZ,yaw:Math.atan2(spawnX,spawnZ),pitch:0,speed:5.5};camera.position.set(player.x,terrainHeight(player.x,player.z)+1.72,player.z);
 const keys={};
 const itemDefs={
  // ресурсы
@@ -1450,7 +1450,7 @@ function shoot(def){
  if(hitCooldown>0)return;
  const wid=Object.keys(itemDefs).find(k=>itemDefs[k]===def);
  if(countItem(def.ammo)<1){toast('Нет боеприпасов: '+itemDefs[def.ammo].name);sfx('dry');return}
- const emptied=takeItem(def.ammo,1);hitCooldown=def.cd;swingElapsed=0;
+ const emptied=takeItem(def.ammo,1);hitCooldown=def.cd;swingElapsed=0;kick(def);
  camera.updateMatrixWorld();camera.getWorldDirection(_d);
  _o.set(.28,-.17,-.8).applyMatrix4(camera.matrixWorld);
  _t.copy(camera.position).addScaledVector(_d,60).sub(_o).normalize();       // целимся в точку у перекрестия
@@ -1461,7 +1461,7 @@ function shoot(def){
   p.on=true;p.wid=wid;p.dmg=def.dmg||20;p.life=def.life||(def.kind==='arrow'?2.5:.8);p.g=def.g||0;p.m.visible=true;p.m.position.copy(_o);
   p.v.set(_t.x+(Math.random()-.5)*SP*2,_t.y+(Math.random()-.5)*SP*2,_t.z+(Math.random()-.5)*SP*2).normalize().multiplyScalar(def.speed);
  }
- if(def.kind==='bullet'&&activeHeld&&activeHeld.userData.muzzle){flashM.position.copy(activeHeld.userData.rp).add(activeHeld.userData.muzzle);flashM.scale.setScalar(def.pellets>1?.9:.5);flashM.visible=true;flashT=.05}
+ if(def.kind==='bullet'&&activeHeld&&activeHeld.userData.muzzle){flashM.position.copy(activeHeld.userData.rp).add(activeHeld.userData.muzzle);flashM.scale.setScalar(def.pellets>1?1.2:.65+Math.random()*.25);flashM.visible=true;flashT=.05}
  if(def===itemDefs.hrifle){hrShot.cloneNode().play().catch(()=>{});setTimeout(()=>hrReload.cloneNode().play().catch(()=>{}),500)}else sfx(def.snd);if(window.MP&&window.MP.netSnd)window.MP.netSnd(def.snd);emptied?renderHotbar():updHotLabels();updAmmo();
 }
 function updHotLabels(){document.querySelectorAll('#bottom .hot').forEach((el,i)=>{const it=slots[i],sm=el.querySelector('small');if(sm&&it)sm.textContent=it.count>1?it.count:''})}
@@ -1637,12 +1637,27 @@ function useItem(){
  b.onclick=null;b.onpointerdown=e=>{e.preventDefault();useHeld=true;useItem()};b.onpointerup=up;b.onpointercancel=up;b.onpointerleave=up})();
 
 // ---------- анимация предмета в руках (замах / отдача) ----------
+let rcK=1,rcS=1,rcT=0,rcA=0,rcLast=0;
+function kick(d){
+ rcK=d.kind==='rocket'?2.1:d.pellets>1?1.8:d.kind==='arrow'?.5:d.auto?.6:d.dmg>=35||d===itemDefs.hrifle?1.5:1;
+ rcS=Math.random()<.5?-1:1;rcT=Math.min(.09,rcT+.022*rcK);
+}
 function animHeld(){
+ // камера подпрыгивает от выстрела и плавно возвращается
+ const tn=performance.now(),k60=Math.min(4,(tn-(rcLast||tn))/16.7);rcLast=tn;
+ rcT*=Math.pow(.87,k60);const na=rcA+(rcT-rcA)*(1-Math.pow(.55,k60));player.pitch+=na-rcA;rcA=na;
  const g=activeHeld;if(!g)return;
  const u=g.userData,t=Math.min(1,swingElapsed/swingDuration),p=Math.sin(Math.PI*t);
- if(u.ranged){g.rotation.set(u.rr.x-p*.25,u.rr.y,u.rr.z);g.position.set(u.rp.x,u.rp.y+p*.02,u.rp.z+p*.16)}
- else{g.rotation.set(u.rr.x+p*1.05,u.rr.y+p*.16,u.rr.z-p*1.12);g.position.set(u.rp.x+p*.08,u.rp.y-p*.12,u.rp.z+p*.06)}
+ let q=p;
+ if(u.pro){const now=performance.now()/1000,cp=camera.position,v=Math.hypot(cp.x-(u.lx??cp.x),cp.z-(u.lz??cp.z));u.lx=cp.x;u.lz=cp.z;u.w=(u.w||0)+((v>.005?1:0)-(u.w||0))*.12;
+  if(!u.ranged)q=t<.3?-.45*Math.sin(t/.3*Math.PI/2):t<.55?-.45+1.55*((t-.3)/.25)**2:t<1?1.1*(1-(t-.55)/.45)**2-.08*Math.sin((t-.55)/.45*Math.PI):0}
+ const bx=u.pro?Math.cos(now2()*8)*.008*u.w:0,by=u.pro?Math.sin(now2()*1.8)*.004+Math.abs(Math.sin(now2()*8))*.012*u.w:0;
+ if(u.ranged){ // резкий удар назад и вверх, затем пружинный возврат с лёгким перелётом
+  const e=(t-.1)/.9,r=(t<.1?t/.1:(1-e)**3-.22*Math.sin(Math.PI*e)*(1-e))*(t<1?rcK:0);
+  g.rotation.set(u.rr.x+r*.3,u.rr.y+r*.035*rcS,u.rr.z+r*.09*rcS);g.position.set(u.rp.x+bx+r*.008*rcS,u.rp.y+by+r*.022,u.rp.z+r*.085)}
+ else{g.rotation.set(u.rr.x+q*(u.pro?-.9:1.05),u.rr.y+q*.16,u.rr.z-q*(u.pro?.45:1.12));g.position.set(u.rp.x+q*.08+bx,u.rp.y-q*.12+by,u.rp.z-q*(u.pro?.08:-.06))}
 }
+function now2(){return performance.now()/1000}
 
 // ---------- HUD: таймер подарков, расстояние до ёлки ----------
 function updHud(){
@@ -3138,6 +3153,64 @@ remake('pistol',g=>{
  b(g,.012,.016,.012,darkM,0,.1,-.27);b(g,.02,.018,.012,darkM,0,.1,-.02);
  b(g,.01,.02,.012,steel,0,.1,.0);
  hand(g,0,-.12,.06,-.2,0,0)},true,[0,.08,-.4]);
+
+// ---- Новые руки (этап 1: кирки и пистолет) ----
+const ctex=(base,n,seam)=>{const c=document.createElement('canvas');c.width=c.height=128;const x=c.getContext('2d');x.fillStyle=base;x.fillRect(0,0,128,128);
+ for(let i=0;i<n;i++){x.fillStyle=Math.random()<.5?'rgba(0,0,0,.09)':'rgba(255,235,210,.07)';x.fillRect(Math.random()*128,Math.random()*128,1+Math.random()*3,1+Math.random()*3)}
+ if(seam){x.strokeStyle='rgba(215,190,140,.55)';x.setLineDash([5,4]);for(const y of[20,108]){x.beginPath();x.moveTo(0,y);x.lineTo(128,y);x.stroke()}}
+ const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;return t};
+const HM={skin:SM({map:ctex('#b98266',900),roughness:.75}),glove:SM({map:ctex('#4b3424',1400,true),roughness:.85}),sleeve:SM({map:ctex('#56613f',1600,true),roughness:1})};
+const hSph=new THREE.SphereGeometry(1,6,4),V3=(x,y,z)=>new THREE.Vector3(x,y,z),UP=V3(0,1,0);
+// Копит детали и сливает их по материалам (мало draw call)
+function parts(){const L={};
+ const put=(k,ge,pos,q,sc)=>{const t=ge.index?ge.toNonIndexed():ge.clone();t.applyMatrix4(new THREE.Matrix4().compose(pos,q||new THREE.Quaternion(),sc||V3(1,1,1)));(L[k]=L[k]||[]).push(t)};
+ return{ball:(k,p,rx,ry=rx,rz=rx,q)=>put(k,hSph,p,q,V3(rx,ry,rz)),
+  seg(k,a,b,r1,r2,n=6){const d=b.clone().sub(a),ge=new THREE.CylinderGeometry(r2,r1,d.length(),n,1,true);put(k,ge,a.clone().addScaledVector(d,.5),new THREE.Quaternion().setFromUnitVectors(UP,d.normalize()));ge.dispose()},
+  build(g){for(const k in L){const ge=new THREE.BufferGeometry();for(const[n,sz]of[['position',3],['normal',3],['uv',2]]){const a=[];for(const t of L[k])for(const v of t.attributes[n].array)a.push(v);ge.setAttribute(n,new THREE.Float32BufferAttribute(a,sz))}g.add(new THREE.Mesh(ge,HM[k]))}}}}
+// палец: 4 точки = 3 фаланги (проксимальная в перчатке, дальше голая кожа)
+function finger(P,pts,r){for(let i=0;i<3;i++){const k=i?'skin':'glove',a=r*(1-i*.11),b=r*(1-(i+1)*.11);P.seg(k,pts[i],pts[i+1],a,b);P.ball(k,pts[i+1],b)}
+ P.ball('glove',pts[0],r*1.2);P.seg('glove',pts[1],pts[1].clone().lerp(pts[2],.18),r*1.04,r*1.04)}
+// Хват вокруг рукояти (ось Y). R — радиус рукояти, side: 1 правая, -1 левая. Возвращает точку запястья.
+function grip(g,o){const{R,side=1,y=0,tilt=0,z=0,trigger,thumb}=o,r=.0165,P=parts();
+ const h=new THREE.Group();h.position.set(0,y,z);h.rotation.x=tilt;g.add(h);h.updateMatrix();
+ const at=(deg,yy,rad=R+r*.85)=>{const a=deg*Math.PI/180;return V3(side*Math.sin(a)*rad,yy,Math.cos(a)*rad)};
+ const sweep=Math.min(62,(r*2.3)/(R+r)*57.3);
+ for(let i=0;i<4;i++){const yy=.048-i*.032,rr=r*(i===3?.86:1);
+  if(i===0&&trigger){const inv=h.matrix.clone().invert();finger(P,trigger.map(p=>V3(...p).applyMatrix4(inv)),rr);continue}
+  const pts=[at(100,yy)];for(let j=1;j<4;j++)pts.push(at(100+j*sweep,yy-j*.002));finger(P,pts,rr);
+  P.seg('glove',at(55,yy*.8,R+.02),pts[0],.022,rr*1.1)}
+ finger(P,(thumb||[[75,.02],[35,.05],[-10,.058],[-55,.056]]).map(a=>at(a[0],a[1])),.0195);
+ // ладонь и подушка большого пальца
+ for(const[deg,yy,rad]of[[45,.025,R+.014],[75,.012,R+.018],[50,-.03,R+.016],[80,-.028,R+.014]]){const q=new THREE.Quaternion().setFromAxisAngle(UP,side*deg*Math.PI/180);P.ball('glove',at(deg,yy,rad),.038,.038,.022,q)}
+ P.build(h);return at(55,-.035,R+.025).applyMatrix4(h.matrix)}
+// запястье, манжета и сужающийся рукав до локтя за краем экрана
+function arm(g,wrist,elbow){const P=parts(),at=t=>wrist.clone().lerp(elbow,t);
+ P.ball('skin',wrist,.038);P.seg('skin',wrist,at(.09),.037,.04,10);P.seg('glove',at(.02),at(.07),.042,.044,12);
+ P.seg('sleeve',at(.085),at(.14),.053,.052,12);
+ const rs=[.047,.058,.055,.068,.064,.08,.095],ts=[.12,.23,.34,.48,.62,.8,1.15];
+ for(let i=0;i<6;i++)P.seg('sleeve',at(ts[i]),at(ts[i+1]),rs[i],rs[i+1],8);
+ P.build(g)}
+// локти задаются в координатах камеры, поэтому всегда уходят в нижние углы
+function arms(id,list){const g=heldGroups[id];g.updateMatrix();const inv=g.matrix.clone().invert();for(const[parent,wrist,e]of list){parent.updateMatrix();g.updateMatrixWorld(true);
+ const w=wrist.clone();if(parent!==g)w.applyMatrix4(parent.matrix);arm(g,w,V3(...e).applyMatrix4(inv))}}
+function place(id,x,y,z){const g=heldGroups[id];g.position.set(x,y,z);g.userData.rp.copy(g.position);g.userData.pro=true}
+// кирки: две руки
+for(const[id,headMat,bandMat]of[['wpick',gWood,gWoodD],['spick',SM({map:stoneAxeMat.map,color:0xb8bbbd,roughness:.9,flatShading:true}),leather],['ipick',steel,blued]]){
+ let m,w1,w2;
+ remake(id,g=>{m=new THREE.Group();m.rotation.z=-.22;m.position.y=-.02;g.add(m);
+  c(m,.04,.05,.8,hWood,0,0,0,0,0,0,16);c(m,.06,.052,.045,gWoodD,0,-.405,0);
+  const t=.4;b(m,.12,.14,.1,blued,0,t,0);
+  for(const k of[-1,1]){ex(m,[[.05*k,.04],[.25*k,.03],[.42*k,-.06],[.46*k,-.04],[.28*k,0],[.05*k,-.04]],.06,headMat,0,t,0,0,0,0,.004);cone(m,.03,.1,headMat,k*.47,t-.04,0,0,0,-k*Math.PI/2)}
+  bind(m,t-.07,.058,3);b(m,.14,.025,.12,bandMat,0,t+.075,0);
+  w1=grip(m,{R:.046,y:-.12});w2=grip(m,{R:.05,y:-.28,side:-1,thumb:[[75,.02],[40,.04],[5,.045],[-30,.042]]})});
+ place(id,.34,-.22,-.76);arms(id,[[m,w1,[.72,-.8,-.4]],[m,w2,[-.22,-.95,-.45]]])}
+// пистолет: указательный на спуске, левая поддерживает
+{let w1,w2;const old=heldGroups.pistol,keep=old.children.filter(o=>o.isMesh&&o.material!==glove&&o.material!==sleeve);
+ remake('pistol',g=>{for(const o of keep)g.add(o);
+  w1=grip(g,{R:.033,y:-.11,z:.032,tilt:-.22,trigger:[[.048,-.062,.022],[.047,-.05,-.028],[.032,-.045,-.066],[.006,-.046,-.07]],thumb:[[80,.035],[20,.055],[-45,.062],[-90,.064]]});
+  w2=grip(g,{R:.058,y:-.128,z:.024,tilt:-.22,side:-1,thumb:[[70,.035],[100,.05],[130,.055],[155,.056]]})},true,[0,.08,-.4]);
+ place('pistol',.17,-.2,-.6);arms('pistol',[[g0(),w1,[.55,-.75,-.25]],[g0(),w2,[-.3,-.8,-.28]]])}
+function g0(){return heldGroups.pistol}
 // ---- Дробовик (помповый) ----
 remake('shotgun',g=>{
  c(g,.022,.022,.9,blued,0,.055,-.5,Math.PI/2,0,0,12);
@@ -3359,7 +3432,7 @@ function animate(){requestAnimationFrame(animate);
  hitCooldown=Math.max(0,hitCooldown-dt);swingElapsed=Math.min(swingDuration,swingElapsed+dt);
  // Замах: топор поднимается, резко рубит вниз и возвращается в исходное положение.
  animHeld();
- if(started){let f=(keys.w||keys.arrowup||keys.forward?1:0)-(keys.s||keys.arrowdown||keys.back?1:0);let side=(keys.d||keys.arrowright||keys.right?1:0)-(keys.a||keys.arrowleft||keys.left?1:0);const len=Math.hypot(f,side)||1;f/=len;side/=len;const dx=(-Math.sin(player.yaw)*f+Math.cos(player.yaw)*side)*player.speed*(keys.sprint?1.6:1)*dt;const dz=(-Math.cos(player.yaw)*f-Math.sin(player.yaw)*side)*player.speed*(keys.sprint?1.6:1)*dt;
+ if(started){let f=(keys.w||keys.arrowup||keys.forward?1:0)-(keys.s||keys.arrowdown||keys.back?1:0);let side=(keys.d||keys.arrowright||keys.right?1:0)-(keys.a||keys.arrowleft||keys.left?1:0);const len=Math.hypot(f,side)||1;f/=len;side/=len;const dx=(-Math.sin(player.yaw)*f+Math.cos(player.yaw)*side)*player.speed*(keys.sprint?1.4:1)*dt;const dz=(-Math.cos(player.yaw)*f-Math.sin(player.yaw)*side)*player.speed*(keys.sprint?1.4:1)*dt;
  // Раздельная проверка осей позволяет скользить вдоль деревьев и камней.
  const okP=(x,z)=>window.__ooNoclip?(x*x+z*z<=(ISLAND_RADIUS-2)*(ISLAND_RADIUS-2)):canStandAt(x,z);
  // Мелкие шаги (<=0.1 м): на любой скорости и при лагах игрок не перепрыгивает тонкую стену.
@@ -4293,7 +4366,7 @@ function panelView(){
   $('#admHeal').onclick=()=>{pHP=100;updHud();say('❤ Здоровье 100')};
   $('#admGod').onclick=()=>{god=!god;if(god){pHP=100;updHud()}panelView()};
   $('#admSpd').oninput=e=>{player.speed=+e.target.value;$('#admSpdV').textContent=player.speed};
-  $('#admSpdR').onclick=()=>{player.speed=7;panelView()};
+  $('#admSpdR').onclick=()=>{player.speed=5.5;panelView()};
   $('#admGive').onclick=()=>give($('#admItem').value,Math.max(1,Math.min(9999,+$('#admQty').value|0)));
   $('#admRes').onclick=()=>{for(const id of ['wood','stone','metal','cloth','powder'])give(id,500)};
   $('#admGuns').onclick=()=>{for(const id of ['bow','pistol','shotgun','rifle'])if(itemDefs[id])give(id,1);give('arrow',200);give('bullet',300);give('shell',100)};
@@ -4307,7 +4380,7 @@ function panelView(){
   };
   $('#admTp').onclick=()=>tp(parseFloat($('#admX0').value),parseFloat($('#admZ0').value));
   $('#admSpawn').onclick=()=>tp(spawnX,spawnZ);
-  $('#admLogout').onclick=()=>{try{localStorage.removeItem(DEV_KEY)}catch(e){}god=false;wh=false;aim=false;espClear();window.__ooNoclip=false;try{localStorage.removeItem(TAG_KEY);localStorage.removeItem(DEVOK_KEY)}catch(e){}lbRefresh();player.speed=7;try{localStorage.removeItem(POS_KEY)}catch(e){}btn.classList.add('hidden');shade.classList.add('hidden');say('Админка отключена на этом устройстве')};
+  $('#admLogout').onclick=()=>{try{localStorage.removeItem(DEV_KEY)}catch(e){}god=false;wh=false;aim=false;espClear();window.__ooNoclip=false;try{localStorage.removeItem(TAG_KEY);localStorage.removeItem(DEVOK_KEY)}catch(e){}lbRefresh();player.speed=5.5;try{localStorage.removeItem(POS_KEY)}catch(e){}btn.classList.add('hidden');shade.classList.add('hidden');say('Админка отключена на этом устройстве')};
 }
 
 // Закрытие: тап по тёмному фону или Esc
