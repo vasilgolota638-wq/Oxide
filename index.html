@@ -2171,7 +2171,7 @@ const originalRenderHotbar=renderHotbar;
 renderHotbar=function(){originalRenderHotbar();forceHotbarVisible();if(document.querySelector('#hud')&&!document.querySelector('#hud').classList.contains('hidden'))prepareLayoutElements();forceHotbarVisible();};
 
 // ================== ДЕНЬ И НОЧЬ: смена каждые 20 минут ==================
-const PHASE_MS=20*60*1000,DAY_T0=Date.now()-.1*PHASE_MS;   // 20 минут день, 20 минут ночь; старт — раннее утро
+const PHASE_MS=20*60*1000,_u=0;let DAY_T0=Date.now()-.1*PHASE_MS;   // 20 минут день, 20 минут ночь; старт — раннее утро
 const skyU=sky.material.uniforms,_sunDir=new V3(),_moonDir=new V3();
 const SKYK={day:[[.2,.38,.62],[.74,.8,.87]],dusk:[[.2,.18,.44],[1,.47,.22]],night:[[.02,.04,.11],[.07,.1,.2]]};
 const lerpA=(a,b,t)=>[a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t,a[2]+(b[2]-a[2])*t];
@@ -2188,7 +2188,7 @@ function updDayNight(dt){
  const top=lerpA(SKYK.night[0],lerpA(SKYK.dusk[0],SKYK.day[0],t1),t2),hor=lerpA(SKYK.night[1],lerpA(SKYK.dusk[1],SKYK.day[1],t1),t2);
  skyU.topC.value.setRGB(top[0],top[1],top[2]);skyU.horC.value.setRGB(hor[0],hor[1],hor[2]);
  skyU.sunDir.value.copy(_sunDir);skyU.moonDir.value.copy(_moonDir);skyU.night.value=nightF;skyU.time.value+=dt;
- scene.fog.color.setRGB(hor[0],hor[1],hor[2]);scene.fog.far=(360+160*dayF)*1.25*GFX.view;scene.fog.near=85*Math.min(1,GFX.view);
+ scene.fog.color.setRGB(hor[0],hor[1],hor[2]);scene.fog.far=(360+160*dayF)*1.25*GFX.view*(window.__ooNoFog?20:1);scene.fog.near=85*Math.min(1,GFX.view)*(window.__ooNoFog?20:1);
  // основной источник света: солнце днём, луна ночью
  const sunUp=e>=0,dir=sunUp?_sunDir:_moonDir;
  if(sunUp){const w=smooth01(e/.4);sun.color.setRGB(1,.45+.43*w,.2+.49*w);sun.intensity=3.4*smooth01(e/.35)}
@@ -4574,6 +4574,93 @@ function devPassView(){
     }else{lock=true;say('❌ Неверный пароль');setTimeout(()=>lock=false,1500)}
   };
 }
+// ---- 20 дополнительных функций ----
+const X={regen:false,freeze:null,fov:0,info:false,point:null,fov0:camera.fov};
+const info=document.createElement('div');
+info.style.cssText='position:absolute;left:8px;top:56px;z-index:31;pointer-events:none;background:#000a;color:#fff;font:12px sans-serif;padding:5px 8px;display:none';
+root.appendChild(info);
+let xLast=performance.now(),xFr=0,xSec=xLast;
+function xLoop(now){
+  const dt=Math.min(.1,(now-xLast)/1000);xLast=now;xFr++;
+  if(X.regen&&started&&pHP>0)pHP=Math.min(100,pHP+10*dt);
+  if(X.freeze!==null)DAY_T0=Date.now()-X.freeze*PHASE_MS;
+  if(X.fov&&camera.fov!==X.fov){camera.fov=X.fov;camera.updateProjectionMatrix()}
+  if(now-xSec>=500){
+    info.style.display=X.info?'block':'none';
+    info.textContent='FPS '+Math.round(xFr*1000/(now-xSec))+' | X '+Math.round(player.x)+' Z '+Math.round(player.z);
+    xFr=0;xSec=now;
+  }
+  requestAnimationFrame(xLoop);
+}
+requestAnimationFrame(xLoop);
+const xInv=()=>{renderHotbar();updAmmo()};
+const xTime=v=>{DAY_T0=Date.now()-v*PHASE_MS;if(X.freeze!==null)X.freeze=v};
+const xTp=(x,z)=>{if(!canStandAt(x,z))return false;player.x=x;player.z=z;updateCamera();return true};
+const xBtn=(id,t,on)=>`<button id="${id}" class="${on===false?'off':''}">${t}</button>`;
+const xRow=(h,c)=>`<h4>${h}</h4><div class="row">${c}</div>`;
+const xHtml=()=>
+  xRow('ЗДОРОВЬЕ +',xBtn('xRegen','РЕГЕНЕРАЦИЯ',X.regen)+xBtn('xHp1','HP = 1'))+
+  xRow('ИНВЕНТАРЬ +',xBtn('xMeat','МЯСО ×50')+xBtn('xMax','СТАКИ ДО МАКС')+xBtn('xSave','СОХРАНИТЬ НАБОР')+xBtn('xLoad','ЗАГРУЗИТЬ НАБОР')+xBtn('xDel','УДАЛИТЬ ИЗ РУКИ'))+
+  xRow('МИР',xBtn('xDay','ДЕНЬ')+xBtn('xNight','НОЧЬ')+xBtn('xFreeze','СТОП ВРЕМЯ',X.freeze!==null)+xBtn('xFog','БЕЗ ТУМАНА',!!window.__ooNoFog)+`<span>Обзор</span><input id="xFov" type="range" min="50" max="110" value="${X.fov||X.fov0}">`)+
+  xRow('ЖИВОТНЫЕ',`<select id="xType">${Object.keys(ANIMALS).map(k=>`<option value="${k}">${ANIMALS[k].name}</option>`).join('')}</select>`+xBtn('xSpawn','ПРИЗВАТЬ')+xBtn('xKill','УБИТЬ ВСЕХ')+xBtn('xClean','УБРАТЬ ТУШИ')+xBtn('xNear','К БЛИЖАЙШЕМУ'))+
+  xRow('ПЕРЕМЕЩЕНИЕ +',xBtn('xMark','ЗАПОМНИТЬ ТОЧКУ')+xBtn('xBack','В ТОЧКУ')+xBtn('xJump','ВПЕРЁД 10 М'))+
+  xRow('ЭКРАН',xBtn('xInfo','FPS И КООРДИНАТЫ',X.info));
+function xBind($){
+  const on=(id,f)=>$('#'+id).onclick=f,flip=(id,f)=>on(id,()=>{f();panelView()});
+  flip('xRegen',()=>X.regen=!X.regen);
+  on('xHp1',()=>{god=false;X.regen=false;pHP=1;updHud();panelView()});
+  on('xMeat',()=>give('meat',50));
+  on('xMax',()=>{for(const s of slots)if(s&&itemDefs[s.id])s.count=itemDefs[s.id].stack||s.count;xInv();say('Стаки заполнены')});
+  on('xSave',()=>{try{localStorage.setItem('oo_admin_kit',JSON.stringify(slots));say('Набор сохранён')}catch(e){say('Не удалось сохранить')}});
+  on('xLoad',()=>{let k;try{k=JSON.parse(localStorage.getItem('oo_admin_kit'))}catch(e){}
+    if(!Array.isArray(k)){say('Сначала сохрани набор');return}
+    for(let i=0;i<slots.length;i++){const t=k[i];slots[i]=t&&itemDefs[t.id]&&!window.__BANNED?.has(t.id)?{...t}:null}
+    xInv();say('Набор загружен')});
+  on('xDel',()=>{slots[selected]=null;xInv();say('Предмет удалён')});
+  on('xDay',()=>{xTime(.5);say('День')});
+  on('xNight',()=>{xTime(1.5);say('Ночь')});
+  flip('xFreeze',()=>X.freeze=X.freeze===null?dnT:null);
+  flip('xFog',()=>window.__ooNoFog=!window.__ooNoFog);
+  $('#xFov').oninput=e=>X.fov=+e.target.value;
+  on('xSpawn',()=>{if(!spawnAnimal($('#xType').value,0)){say('Не нашлось места');return}
+    const a=animals[animals.length-1],x=player.x-Math.sin(player.yaw)*7,z=player.z-Math.cos(player.yaw)*7;
+    if(canStandAt(x,z)){a.x=x;a.z=z;a.y=terrainHeight(x,z);a.home={x,z};a.g.position.set(x,a.y,z)}
+    say('Призван: '+a.s.name)});
+  on('xKill',()=>{const l=animals.filter(a=>!a.dead);l.forEach(killAnimal);say('Убито: '+l.length)});
+  on('xClean',()=>{const l=animals.filter(a=>a.dead);l.forEach(removeAnimal);say('Убрано туш: '+l.length)});
+  on('xNear',()=>{const d=a=>Math.hypot(a.x-player.x,a.z-player.z),l=animals.filter(a=>!a.dead).sort((a,b)=>d(a)-d(b));
+    const a=l[0];say(a&&[[4,0],[-4,0],[0,4],[0,-4]].some(([x,z])=>xTp(a.x+x,a.z+z))?'Ты рядом: '+a.s.name:'Не получилось')});
+  on('xMark',()=>{X.point={x:player.x,z:player.z};say('Точка запомнена')});
+  on('xBack',()=>say(X.point&&xTp(X.point.x,X.point.z)?'Возврат выполнен':'Нет доступной точки'));
+  on('xJump',()=>say(xTp(player.x-Math.sin(player.yaw)*10,player.z-Math.cos(player.yaw)*10)?'Прыжок':'Там занято'));
+  flip('xInfo',()=>{X.info=!X.info});
+  $('#admLogout').addEventListener('click',()=>{X.regen=X.info=false;X.freeze=null;window.__ooNoFog=false;if(X.fov){X.fov=0;camera.fov=X.fov0;camera.updateProjectionMatrix()}});
+}
+// ---- ещё 10 функций ----
+const Y={bright:false,bw:false,sw:0};
+const yFilter=()=>renderer.domElement.style.filter=[Y.bright?'brightness(1.8)':'',Y.bw?'grayscale(1)':''].join(' ').trim();
+const yHtml=()=>
+  xRow('ВРЕМЯ И МЕСТА',xBtn('yDawn','РАССВЕТ')+xBtn('yDusk','ЗАКАТ')+xBtn('yCity','В ГОРОД')+xBtn('yRand','СЛУЧАЙНОЕ МЕСТО')+xBtn('yHerd','СТАДО ×5'))+
+  xRow('ИЗОБРАЖЕНИЕ И ПРОЧЕЕ',xBtn('yShot','СКРИНШОТ')+xBtn('yBright','ЯРКОСТЬ+',Y.bright)+xBtn('yBw','Ч/Б',Y.bw)+xBtn('ySw','СЕКУНДОМЕР',!!Y.sw)+xBtn('yReset','СБРОСИТЬ НАСТРОЙКИ'));
+function yReset(){
+  Y.bright=Y.bw=false;Y.sw=0;yFilter();
+  X.regen=X.info=false;X.freeze=null;window.__ooNoFog=false;
+  if(X.fov){X.fov=0;camera.fov=X.fov0;camera.updateProjectionMatrix()}
+}
+function yBind($){
+  const on=(id,f)=>$('#'+id).onclick=f,flip=(id,f)=>on(id,()=>{f();panelView()});
+  on('yDawn',()=>{xTime(.05);say('Рассвет')});
+  on('yDusk',()=>{xTime(.95);say('Закат')});
+  on('yCity',()=>{for(let r=0;r<=60;r+=3)for(let a=0;a<6.28;a+=.4)if(xTp(cityCenter.x+Math.cos(a)*r,cityCenter.z+Math.sin(a)*r)){say('Ты в городе');return}say('Нет свободного места')});
+  on('yRand',()=>{const p=randSpot(30);say(p&&xTp(p.x,p.z)?'Случайный телепорт':'Не получилось')});
+  on('yHerd',()=>{let n=0;for(let i=0;i<5;i++)if(spawnAnimal($('#xType').value,8))n++;say('Появилось на острове: '+n)});
+  on('yShot',()=>{renderer.render(scene,camera);const a=document.createElement('a');a.href=renderer.domElement.toDataURL('image/png');a.download='old_oxide.png';a.click();say('Скриншот сохранён')});
+  flip('yBright',()=>{Y.bright=!Y.bright;yFilter()});
+  flip('yBw',()=>{Y.bw=!Y.bw;yFilter()});
+  flip('ySw',()=>{if(Y.sw){say('Время: '+((performance.now()-Y.sw)/1000).toFixed(1)+' с');Y.sw=0}else{Y.sw=performance.now();say('Секундомер запущен')}});
+  flip('yReset',()=>{yReset();say('Дополнительные настройки сброшены')});
+  $('#admLogout').addEventListener('click',yReset);
+}
 function panelView(){
   if(!isAdmin()){loginView();return}
   shade.innerHTML=`<div id="admPanel">
@@ -4596,6 +4683,7 @@ function panelView(){
    <div class="row"><button id="admPos">📍 МОИ КООРДИНАТЫ</button><button id="admSpawn">🏠 НА СПАВН</button></div>
    <h4>ПРИПИСКА У НИКА</h4>
    <div class="row"><button id="admTagN" class="${getTag()?'off':''}">НЕТ</button><button id="admTagD" class="${getTag()==='DEV'?'':'off'}" style="${getTag()==='DEV'?'background:#3f9a2f':''}">РАЗРАБОТЧИК</button><button id="admTagM" class="${getTag()==='MOD'?'':'off'}" style="${getTag()==='MOD'?'background:#3f9a2f':''}">МОДЕРАТОР</button></div>
+   ${xHtml()}${yHtml()}
    <h4>УСТРОЙСТВО</h4>
    <div class="row"><button id="admLogout" class="danger">ВЫЙТИ ИЗ АДМИНКИ НА ЭТОМ УСТРОЙСТВЕ</button></div>
    <div class="row"><button id="admX2" style="width:100%;padding:13px">✕ ЗАКРЫТЬ ПАНЕЛЬ</button></div>
@@ -4604,6 +4692,7 @@ function panelView(){
   const $=s=>shade.querySelector(s);
   $('#admX').onclick=()=>shade.classList.add('hidden');
   $('#admX2').onclick=()=>shade.classList.add('hidden');
+  xBind($);yBind($);
   $('#admWh').onclick=()=>{wh=!wh;if(!wh)espClear();say('ВХ: '+(wh?'ВКЛ':'ВЫКЛ'));panelView()};
   $('#admAim').onclick=()=>{aim=!aim;say('Аим: '+(aim?'ВКЛ':'ВЫКЛ'));panelView()};
   $('#admFov').oninput=e=>{aimFov=+e.target.value;$('#admFovV').textContent=aimFov+'°'};
