@@ -1774,18 +1774,20 @@ function gather(){
  const br=aimBarrel();if(br){hitBarrel(br,MELEE_DMG[it.id]||10);return}
  const o=nearest();if(!o){toast('Подойди ближе и наведи взгляд на ресурс');return}
  o.hp-=1;
+  const PER_HIT=5; // сколько ресурса падает за один удар
+  addItem(o.type==='tree'?'wood':o.ore==='iron'?'ironore':o.ore==='sulfur'?'sulfurore':'stone',PER_HIT,true);refresh();
  if(o.type==='tree')treeHitSnd.cloneNode().play().catch(()=>{});
  let gotCloth=false;
  if(o.hp<=0){
-  if(o.type==='tree'){addItem('wood',50,true);if(Math.random()<.5){addItem('cloth',8+(Math.random()*8|0),true);gotCloth=true}}
-  else if(o.ore==='iron')addItem('ironore',30,true);
-   else if(o.ore==='sulfur')addItem('sulfurore',20,true);
-   else{addItem('stone',50,true);if(def.ore)addItem('metal',def.ore,true)}
+  if(o.type==='tree'){if(Math.random()<.5){addItem('cloth',8+(Math.random()*8|0),true);gotCloth=true}}
+  else if(o.ore==='iron'){}
+   else if(o.ore==='sulfur'){}
+   else{if(def.ore)addItem('metal',def.ore,true)}
   refresh();o.alive=false;_idirty=true;shadowDirty=true;if(o.type==='tree')o.stump=addStump(o.mesh.position,o.s);brokenQ.push({o,t:performance.now()+(o.type==='tree'?600000:o.ore?1200000:900000)});
  }
- if(o.type==='tree')toast(o.hp<=0?'Дерево сломано: +50 дерева'+(gotCloth?', +ткань':''):'Удар по дереву ('+Math.max(0,Math.round(10-o.hp))+'/10)');
- else if(o.ore)toast(o.hp<=0?(o.ore==='iron'?'Железо добыто: +30 железной руды':'Сера добыта: +20 серной руды'):(o.ore==='iron'?'Удар по железу':'Удар по сере')+' ('+Math.max(0,Math.round(10-o.hp))+'/10)');
-  else toast(o.hp<=0?'Камень добыт: +50 камня'+(def.ore?', +'+def.ore+' металла':''):'Удар по камню');
+ if(o.type==='tree')toast(o.hp<=0?'Дерево сломано: +'+PER_HIT+' дерева'+(gotCloth?', +ткань':''):'+'+PER_HIT+' дерева ('+Math.max(0,Math.round(10-o.hp))+'/10)');
+ else if(o.ore)toast(o.hp<=0?(o.ore==='iron'?'Железо добыто: +'+PER_HIT+' железной руды':'Сера добыта: +'+PER_HIT+' серной руды'):(o.ore==='iron'?'+'+PER_HIT+' железной руды':'+'+PER_HIT+' серной руды')+' ('+Math.max(0,Math.round(10-o.hp))+'/10)');
+  else toast(o.hp<=0?'Камень добыт: +'+PER_HIT+' камня'+(def.ore?', +'+def.ore+' металла':''):'+'+PER_HIT+' камня');
 }
 function makePanel(title,html){document.querySelector('#panelShade').classList.remove('inv');document.querySelector('#panelTitle').textContent=title;document.querySelector('#panelContent').innerHTML=html;document.querySelector('#panelShade').classList.remove('hidden')}
 function equipAxe(){
