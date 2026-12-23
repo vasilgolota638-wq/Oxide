@@ -296,12 +296,14 @@ const hemi=new THREE.HemisphereLight(0xd6dee8,0x6a5e4c,1.7);scene.add(hemi);
 const sun=new THREE.DirectionalLight(0xfff0d8,3.4),SUN_OFF=new THREE.Vector3(-56,88,40);
 sun.castShadow=GFX.shadow>0;const SH=[512,512,1024,2048][GFX.shadow];sun.shadow.mapSize.set(SH,SH);
 Object.assign(sun.shadow.camera,{left:-46,right:46,top:46,bottom:-46,near:10,far:260});
-sun.shadow.bias=-.0004;sun.shadow.normalBias=.05;scene.add(sun,sun.target);
+sun.shadow.radius=3;sun.shadow.bias=-.0004;sun.shadow.normalBias=.05;scene.add(sun,sun.target);
 const sky=new THREE.Mesh(new THREE.SphereGeometry(800,32,16),new THREE.ShaderMaterial({side:THREE.BackSide,depthWrite:false,fog:false,
- uniforms:{sunDir:{value:SUN_OFF.clone().normalize()},moonDir:{value:new THREE.Vector3(0,-1,0)},topC:{value:new THREE.Color(.14,.26,.44)},horC:{value:new THREE.Color(.6,.66,.72)},night:{value:0},time:{value:0}},
+ uniforms:{sunDir:{value:SUN_OFF.clone().normalize()},moonDir:{value:new THREE.Vector3(0,-1,0)},topC:{value:new THREE.Color(.14,.26,.44)},horC:{value:new THREE.Color(.6,.66,.72)},night:{value:0},time:{value:0},cq:{value:1}},
  vertexShader:'varying vec3 vP;void main(){vP=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
- fragmentShader:`varying vec3 vP;uniform vec3 sunDir,moonDir,topC,horC;uniform float night,time;
+ fragmentShader:`varying vec3 vP;uniform vec3 sunDir,moonDir,topC,horC;uniform float night,time,cq;
 float h31(vec3 p){p=fract(p*vec3(.1031,.1030,.0973));p+=dot(p,p.yzx+33.33);return fract((p.x+p.y)*p.z);}
+float vn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h31(vec3(i,1.)),h31(vec3(i+vec2(1,0),1.)),f.x),mix(h31(vec3(i+vec2(0,1),1.)),h31(vec3(i+1.,1.)),f.x),f.y);}
+float fb(vec2 p){float v=0.,a=.5;for(int i=0;i<5;i++){if(i>2&&cq<1.5)break;v+=a*vn(p);p=p*2.03+17.;a*=.5;}return cq<1.5?v*1.1:v;}
 void main(){
  vec3 d=normalize(vP);float h=clamp(d.y,0.,1.);
  vec3 c=mix(horC,topC,pow(h,.5));if(d.y<0.)c=horC*.9;
@@ -314,11 +316,13 @@ void main(){
   float m=max(dot(d,moonDir),0.);
   c+=vec3(.9,.93,1.)*(smoothstep(.9990,.9993,m)*1.6+pow(m,120.)*.25)*night;
  }
+ if(cq>0.&&d.y>.02){vec2 p=d.xz/(d.y+.12)*1.6+time*.012;float f=fb(p),a=smoothstep(.5,.76,f)*smoothstep(.02,.16,d.y);float l=cq>1.5?clamp((f-fb(p+sunDir.xz*.15))*4.+.55,0.,1.):.6;vec3 cc=mix(horC*.75,mix(vec3(1.),horC,.35)*1.1,l)*mix(1.,.3,night);c=mix(c,cc,a*.9);}
  gl_FragColor=vec4(c,1.);
 #include <tonemapping_fragment>
 #include <colorspace_fragment>
 }`}));
-sky.renderOrder=10;sky.frustumCulled=false; // рисуется ПОСЛЕ непрозрачных: шейдер неба не считается под землёй/зданиями (early-Z)scene.add(sky);
+sky.renderOrder=10;sky.frustumCulled=false; // рисуется ПОСЛЕ непрозрачных: шейдер неба не считается под землёй/зданиями (early-Z)
+scene.add(sky);
 function makeWaterMat(){
  // нормал-карта из бесшовного шума: неправильная рябь вместо сетки из синусоид
  const N=256,Hg=new Float32Array(N*N);
@@ -438,6 +442,12 @@ for(let j=0;j<=rings;j++){
 }
 islandGeo.setAttribute('position',new THREE.Float32BufferAttribute(verts,3));
 islandGeo.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));islandGeo.setAttribute('uv',new THREE.Float32BufferAttribute(uvs,2));islandGeo.setIndex(indices);islandGeo.computeVertexNormals();
+{const P=islandGeo.attributes.position,N=islandGeo.attributes.normal,K=islandGeo.attributes.color,c=new THREE.Color();
+ const rl=h=>{const q=new THREE.Color(h);q.r/=GROUND_MEAN.r;q.g/=GROUND_MEAN.g;q.b/=GROUND_MEAN.b;return q},sa=rl(0xb0a37f),ro=rl(0x77766f),dr=rl(0x7a7747),ss=(a,b,v)=>{v=Math.max(0,Math.min(1,(v-a)/(b-a)));return v*v*(3-2*v)};
+ for(let i=0;i<P.count;i++){const x=P.getX(i),y=P.getY(i),z=P.getZ(i),town=Math.max(cityInfluence(x,z),mrtInfluence(x,z));if(town>.05)continue;
+  const n=Math.sin(x*.13+Math.sin(z*.11)*2)*Math.cos(z*.097+x*.031);c.fromBufferAttribute(K,i);
+  c.lerp(dr,ss(.3,.9,n)*.35);c.lerp(sa,(1-ss(-1,-.55,y+n*.2))*.8);c.lerp(ro,Math.max(ss(.035,.11,1-N.getY(i)),ss(4.6,6.5,y+n))*.75);
+  c.multiplyScalar(1+n*.08);K.setXYZ(i,c.r,c.g,c.b)}}
 const ground=new THREE.Mesh(islandGeo,new THREE.MeshStandardMaterial({vertexColors:true,map:groundDetail,bumpMap:groundDetail,bumpScale:.7,roughness:1}));ground.receiveShadow=true;scene.add(ground);
 const water=new THREE.Mesh(new THREE.PlaneGeometry(2000,2000),waterMat);water.rotation.x=-Math.PI/2;water.position.y=-1.28;scene.add(water);
 // ================== ПРИРОДА: деревья, камни, кусты, трава ==================
@@ -643,7 +653,7 @@ function addTree(x,z,s=1,kind='pine'){
  // Все обычные деревья заменены на одну конкретную высокую модель из пользовательского GLB.
  const ry=nr()*6.28,y=terrainHeight(x,z)-.06;
  const o={mesh:{position:new V3(x,y,z)},type:'tree',hp:10,alive:true,radius:.85*s,s};
- _reg(_treeInst,spruceGeo,spruceMats,{o,x,y,z,ry,sx:s,sy:s,sz:s});
+ _reg(_treeInst,spruceGeo,spruceMats,{o,x,y,z,ry,sx:s,sy:s*(.85+.32*Math.abs(Math.sin(x*12.9+z*78.2))),sz:s});
  objects.push(o);
 }
 // Металл: текстура вырезана со скриншота, угловатый валун
@@ -1397,7 +1407,7 @@ function updProj(dt){
  for(const p of PROJ){
   if(!p.on)continue;p.life-=dt;if(p.life<=0){p.on=false;p.m.visible=false;continue}
   const steps=Math.max(1,Math.ceil(p.v.length()*dt/(p.kind==='rocket'?.15:.3))),h=dt/steps;let hit=false;
-  for(let s=0;s<steps&&!hit;s++){p.v.y-=p.g*h;p.m.position.addScaledVector(p.v,h);const q=p.m.position;const an=animalAt(q.x,q.y,q.z);const pl=window.MP?window.MP.playerAt(q.x,q.y,q.z):null;if(pl){hit=true;window.MP.damage(pl,PVP_RANGED[p.wid]||p.dmg||20,q.x,q.y,q.z,q.y-window.MP.groundY(pl)>1.5)}else if(an){hit=true;hurtAnimal(an,p.dmg||20,q.x,q.y,q.z);sfx('hit')}else if(projHit(q.x,q.y,q.z)||(p.kind==='rocket'&&rocketStruct(q))){hit=true;burst(q.x,q.y,q.z,p.kind==='arrow'?4:7,2.4,SPARK,.45,9)}}
+  for(let s=0;s<steps&&!hit;s++){p.v.y-=p.g*h;p.m.position.addScaledVector(p.v,h);const q=p.m.position;const an=animalAt(q.x,q.y,q.z);const pl=window.MP?window.MP.playerAt(q.x,q.y,q.z):null;if(pl){hit=true;window.MP.damage(pl,PVP_RANGED[p.wid]||p.dmg||20,q.x,q.y,q.z,q.y-window.MP.groundY(pl)>1.5)}else if(an){hit=true;hurtAnimal(an,p.dmg||20,q.x,q.y,q.z);sfx('hit')}else if(projHit(q.x,q.y,q.z)||(p.kind==='rocket'&&rocketStruct(q))){hit=true;burst(q.x,q.y,q.z,p.kind==='arrow'?4:7,2.4,SPARK,.45,9);if(p.kind!=='rocket'&&window.__ooMark)window.__ooMark(q,p.v)}}
   if(p.kind==='rocket')trail(p);
    if(hit){if(p.kind==='rocket')rocketBoom(p.m.position);p.on=false;p.m.visible=false}else{_t.copy(p.m.position).add(p.v);p.m.lookAt(_t)}
  }
@@ -1643,7 +1653,7 @@ function adaptRes(now){
 // ---------- общий тик кадра ----------
 function frameTick(dt){
  const now=performance.now();
- adaptRes(now);updInst();gfxFrame(now);xmasUpdate(now,dt);updProj(dt);buildTick(dt);updParticles(dt);updWorld(dt,now);
+ adaptRes(now);updInst();window.__ooTick&&window.__ooTick(dt);gfxFrame(now);xmasUpdate(now,dt);updProj(dt);buildTick(dt);updParticles(dt);updWorld(dt,now);
  for(const g of gifts){g.m.position.y=g.y+.06+Math.sin(now*.002+g.ph)*.07;g.m.rotation.y+=dt*.5}
  if(flashT>0){flashT-=dt;if(flashT<=0)flashM.visible=false}
  if(useHeld&&started){const it=slots[selected],d=it&&itemDefs[it.id];if(d&&(d.type==='tool'||d.auto))useItem()}
@@ -2112,7 +2122,7 @@ renderHotbar=function(){originalRenderHotbar();forceHotbarVisible();if(document.
 // ================== ДЕНЬ И НОЧЬ: смена каждые 20 минут ==================
 const PHASE_MS=20*60*1000,DAY_T0=Date.now()-.1*PHASE_MS;   // 20 минут день, 20 минут ночь; старт — раннее утро
 const skyU=sky.material.uniforms,_sunDir=new V3(),_moonDir=new V3();
-const SKYK={day:[[.2,.38,.62],[.74,.8,.87]],dusk:[[.16,.2,.4],[.9,.5,.28]],night:[[.02,.04,.11],[.07,.1,.2]]};
+const SKYK={day:[[.2,.38,.62],[.74,.8,.87]],dusk:[[.2,.18,.44],[1,.47,.22]],night:[[.02,.04,.11],[.07,.1,.2]]};
 const lerpA=(a,b,t)=>[a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t,a[2]+(b[2]-a[2])*t];
 let nightF=0,dnPhase=null,dnShadowT=0,dnT=0;
 itemDefs.meat={name:'Мясо',icon:'🥩',stack:100,type:'food',heal:20,desc:'Сырое мясо. Восстанавливает 20 здоровья'};
@@ -2127,7 +2137,7 @@ function updDayNight(dt){
  const top=lerpA(SKYK.night[0],lerpA(SKYK.dusk[0],SKYK.day[0],t1),t2),hor=lerpA(SKYK.night[1],lerpA(SKYK.dusk[1],SKYK.day[1],t1),t2);
  skyU.topC.value.setRGB(top[0],top[1],top[2]);skyU.horC.value.setRGB(hor[0],hor[1],hor[2]);
  skyU.sunDir.value.copy(_sunDir);skyU.moonDir.value.copy(_moonDir);skyU.night.value=nightF;skyU.time.value+=dt;
- scene.fog.color.setRGB(hor[0],hor[1],hor[2]);scene.fog.far=(360+160*dayF)*1.25*GFX.view;
+ scene.fog.color.setRGB(hor[0],hor[1],hor[2]);scene.fog.far=(360+160*dayF)*1.25*GFX.view;scene.fog.near=85*Math.min(1,GFX.view);
  // основной источник света: солнце днём, луна ночью
  const sunUp=e>=0,dir=sunUp?_sunDir:_moonDir;
  if(sunUp){const w=smooth01(e/.4);sun.color.setRGB(1,.45+.43*w,.2+.49*w);sun.intensity=3.4*smooth01(e/.35)}
@@ -3328,7 +3338,7 @@ const _lamCache=new WeakMap();
 function _toLambert(m){
  if(!m||!m.isMeshStandardMaterial||m.isMeshPhysicalMaterial||m===waterMat||m.metalness>.2)return m;
  let l=_lamCache.get(m);
- if(!l){l=new THREE.MeshLambertMaterial({color:m.color.clone(),map:m.map,vertexColors:m.vertexColors,side:m.side,transparent:m.transparent,opacity:m.opacity,alphaTest:m.alphaTest,depthWrite:m.depthWrite,emissive:m.emissive.clone(),emissiveIntensity:m.emissiveIntensity,emissiveMap:m.emissiveMap,flatShading:m.flatShading,fog:m.fog});l.name=m.name;_lamCache.set(m,l)}
+ if(!l){l=new THREE.MeshLambertMaterial({color:m.color.clone(),map:m.map,vertexColors:m.vertexColors,side:m.side,transparent:m.transparent,opacity:m.opacity,alphaTest:m.alphaTest,depthWrite:m.depthWrite,emissive:m.emissive.clone(),emissiveIntensity:m.emissiveIntensity,emissiveMap:m.emissiveMap,flatShading:m.flatShading,fog:m.fog});l.name=m.name;if(m.userData.wind){l.onBeforeCompile=m.onBeforeCompile;l.customProgramCacheKey=m.customProgramCacheKey}_lamCache.set(m,l)}
  return l;
 }
 function gfxMaterials(){
@@ -3350,6 +3360,63 @@ function gfxAniso(){
  const seen=new Set(),f=m=>{if(!m)return;for(const k of['map','normalMap','emissiveMap']){const t=m[k];if(t&&!seen.has(t)){seen.add(t);t.anisotropy=a;t.needsUpdate=true}}};
  scene.traverse(o=>{if(o.material)(Array.isArray(o.material)?o.material:[o.material]).forEach(f);if(o.userData._om)f(o.userData._om)});f(waterMat);
 }
+// ================== ГРАФИКА: вода, ветер, трава, следы ==================
+{const U={uT:{value:0},uR:{value:ISLAND_RADIUS},uSun:{value:new THREE.Color()},uDir:{value:new V3(0,1,0)}};
+const patch=(m,key,fn)=>{m.onBeforeCompile=sh=>{Object.assign(sh.uniforms,U);fn(sh)};m.customProgramCacheKey=()=>key;m.needsUpdate=true};
+const water_=(m,glint)=>patch(m,'water'+glint,sh=>{
+ sh.vertexShader='varying vec3 vW;\n'+sh.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nvW=(modelMatrix*vec4(transformed,1.)).xyz;');
+ sh.fragmentShader='varying vec3 vW;uniform float uT,uR;uniform vec3 uSun,uDir;\n'+sh.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
+ float dd=length(vW.xz)-uR;
+ diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.05,.36,.33),(1.-smoothstep(0.,48.,dd))*.75);
+ diffuseColor.rgb*=1.+.14*sin(vW.x*.31+uT*1.3)*sin(vW.z*.27-uT);
+ float wv=sin(dd*1.5-uT*1.8+sin(vW.x*.23)*2.+sin(vW.z*.31)*2.);
+ float fo=step(-1.5,dd)*clamp((1.-smoothstep(0.,8.,dd))*smoothstep(.4,.95,wv)+1.-smoothstep(.3,2.,dd),0.,1.);
+ diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.78,.84,.84),fo*.85);`);
+ if(glint)sh.fragmentShader=sh.fragmentShader.replace('#include <tonemapping_fragment>',`vec3 nn=normalize(vec3(.06*sin(vW.x*.9+uT*1.7)+.04*sin(vW.z*2.1-uT*2.3),1.,.06*sin(vW.z*.8+uT*1.2)+.04*sin(vW.x*1.9+uT*2.)));
+ gl_FragColor.rgb+=uSun*pow(max(dot(reflect(-normalize(cameraPosition-vW),nn),uDir),0.),160.)*1.6;
+#include <tonemapping_fragment>`)});
+water_(waterMat,0);water_(waterLow,1);
+const wind=(m,key,y0,amp,tint)=>{m.userData.wind=1;patch(m,key,sh=>{
+ sh.vertexShader='uniform float uT;varying float vTn;\n'+sh.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
+ vTn=1.;
+ #ifdef USE_INSTANCING
+ vec2 ip=instanceMatrix[3].xz;
+ float sw=max(position.y-${y0},0.)*${amp}*(sin(uT*1.6+ip.x*.21+ip.y*.17)+.4*sin(uT*3.7+ip.x));
+ transformed.x+=sw;transformed.z+=sw*.6;
+ vTn=1.+${tint}*sin(ip.x*7.3+ip.y*3.1);
+ #endif`);
+ sh.fragmentShader='varying float vTn;\n'+sh.fragmentShader.replace('#include <color_fragment>','#include <color_fragment>\ndiffuseColor.rgb*=vTn;')})};
+wind(spruceMats,'wspruce','1.5','.012','.18');
+// трава вокруг игрока (один вызов отрисовки)
+const pos=[],col=[];
+for(let i=0;i<5;i++){const a=i*1.26,cx=Math.cos(a)*.16,cz=Math.sin(a)*.16,wx=-Math.sin(a)*.065,wz=Math.cos(a)*.065,h=.42+(i%3)*.09;
+ pos.push(cx-wx,0,cz-wz,cx+wx,0,cz+wz,cx*2,h,cz*2);col.push(.05,.08,.02,.05,.08,.02,.22,.27,.08)}
+const gg=new THREE.BufferGeometry();gg.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));gg.setAttribute('color',new THREE.Float32BufferAttribute(col,3));
+gg.setAttribute('normal',new THREE.Float32BufferAttribute(pos.map((v,i)=>i%3===1?1:0),3));
+const gm=new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide});
+gm.forceSinglePass=true;
+// нормали смотрят вверх: не переворачиваем их на обратной стороне
+wind(gm,'wgrass','0.0','.16','.22');
+{const f=gm.onBeforeCompile;gm.onBeforeCompile=sh=>{f(sh);sh.fragmentShader=sh.fragmentShader.replace('#include <normal_fragment_begin>','#include <normal_fragment_begin>\nnormal=normalize(vNormal);')}}
+const MAX=1500,gr=new THREE.InstancedMesh(gg,gm,MAX);gr.frustumCulled=false;gr.receiveShadow=true;gr.count=0;scene.add(gr);
+const M=new THREE.Matrix4(),Q=new THREE.Quaternion(),E=new THREE.Euler(),P=new V3(),S=new V3();
+const hs=(a,b)=>{const v=Math.sin(a*127.1+b*311.7)*43758.5453;return v-Math.floor(v)};
+let gx=1e9,gz=1e9;
+window.__ooGrassReset=()=>{gx=1e9};
+const fill=()=>{const hi=GFX.water,st=hi?1.5:2.2,R=hi?32:24;let k=0;
+ if(GFX.decor>.15)for(let i=Math.floor((gx-R)/st);i<=(gx+R)/st;i++)for(let j=Math.floor((gz-R)/st);j<=(gz+R)/st;j++){
+  const x=(i+hs(i,j))*st,z=(j+hs(j,i))*st;if(k>=MAX||Math.hypot(x-gx,z-gz)>R||Math.hypot(x,z)>BEACH_START||hs(i+5,j)>GFX.decor+.2)continue;
+  const h=terrainHeight(x,z);if(h<-1.15||h>4.5||cityInfluence(x,z)>.05||mrtInfluence(x,z)>.05)continue;
+  const s=.6+hs(i,j+9)*.9;E.set(0,hs(i+3,j)*6.28,0);Q.setFromEuler(E);M.compose(P.set(x,h-.03,z),Q,S.set(s,s*(.7+hs(j,i+2)*.7),s));gr.setMatrixAt(k++,M)}
+ gr.count=k;console.warn("G",k,gx|0,gz|0,GFX.decor);gr.instanceMatrix.needsUpdate=true};
+// следы попаданий
+const mm=new THREE.SpriteMaterial({map:glowTex,color:0x050403,transparent:true,depthWrite:false,opacity:.9});
+const marks=[...Array(24)].map(()=>{const m=new THREE.Sprite(mm);m.scale.setScalar(.2);m.visible=false;scene.add(m);return m});let mi=0;
+window.__ooMark=(q,v)=>{if(GFX.fx<=0)return;const m=marks[mi++%marks.length];m.position.copy(q).addScaledVector(v,-.14/(v.length()||1));m.visible=true;
+ for(let i=0;i<3;i++)puff(m.position.x,m.position.y,m.position.z,{life:.5+Math.random()*.4,s0:.15,s1:.8,a:.5,c0:0x8a7d68,c1:0x9a9488,sp:1,up:.5})};
+window.__ooTick=dt=>{U.uT.value+=dt;U.uDir.value.copy(SUN_OFF).normalize();U.uSun.value.copy(sun.color).multiplyScalar(sun.intensity/3.4);
+ if(Math.hypot(player.x-gx,player.z-gz)>4){gx=player.x;gz=player.z;fill()}};
+}
 const uiBlurEl=document.createElement('style');document.head.appendChild(uiBlurEl);
 // меньше частиц при низком качестве эффектов
 {const _b=burst;burst=function(x,y,z,n,...r){n=Math.round(n*GFX.fx);if(n>0)_b(x,y,z,n,...r)}}
@@ -3370,7 +3437,7 @@ function gfxApply(init){
  MAXPR=pr;MINPR=Math.min(.8,pr);ADAPT=GFX.adapt;
  if(Math.abs(curPR-pr)>.001){curPR=pr;renderer.setPixelRatio(pr);renderer.setSize(GAME_W(),GAME_H())}
  scene.fog.near=130*Math.min(1,GFX.view);
- water.material=GFX.water?waterMat:waterLow;
+ water.material=GFX.water?waterMat:waterLow;skyU.cq.value=GFX.water?2:GFX.fx>0?1:0;window.__ooGrassReset&&window.__ooGrassReset();
  const d=window.__ooDecor;if(d){d.bm.count=Math.floor(d.bn*GFX.decor);d.pm.count=Math.floor(d.pn*GFX.decor)}
  fpsEl.style.display=GFX.showFps?'block':'none';
  uiBlurEl.textContent=GFX.uiblur?'':'*{-webkit-backdrop-filter:none!important;backdrop-filter:none!important}';
