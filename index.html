@@ -1567,7 +1567,28 @@ const LOOT=[ // [id, min, max, вес]
 const BANNED=new Set(['bow','pistol','shotgun','spear','machete','arrow','shell']);window.__BANNED=BANNED;
 for(const list of[LOOT,RECIPES])for(let i=list.length-1;i>=0;i--)if(BANNED.has(list[i].id||list[i][0]))list.splice(i,1);
 LOOT.push(['hrifle',1,1,.4]);
+// ================== НОВОЕ ОРУЖИЕ: револьвер, ПП, арбалет ==================
+{Object.assign(itemDefs,{
+ revolver:{name:'Револьвер',short:'Револьвер',icon:'🔫',stack:1,type:'ranged',ammo:'bullet',kind:'bullet',cd:.55,speed:280,pellets:1,spread:.006,dmg:35,snd:'pistol',desc:'Мощный, но неторопливый'},
+ smg:{name:'Пистолет-пулемёт',short:'ПП',icon:'🔫',stack:1,type:'ranged',ammo:'bullet',kind:'bullet',cd:.09,speed:260,pellets:1,spread:.025,dmg:6,auto:true,snd:'rifle',desc:'Очень быстрый огонь, большой разброс'},
+ crossbow:{name:'Арбалет',short:'Арбалет',icon:'🏹',stack:1,type:'ranged',ammo:'bolt',kind:'arrow',cd:2.2,speed:90,pellets:1,spread:.002,g:7,dmg:50,snd:'bow',desc:'Тихий и сильный, долгая перезарядка'},
+ bolt:{name:'Болт',short:'Болты',icon:'📌',stack:100}
+});
+Object.assign(PVP_RANGED,{revolver:25,smg:-4,crossbow:40});
+const svg=s=>'data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="128" height="128" stroke="#1d1a17" stroke-width="1.5" stroke-linejoin="round">'+s+'</svg>');
+ICO.revolver=svg('<path fill="#8d949b" d="M6 20H40V30H6z"/><path fill="#5b6168" d="M30 18H44V34H30z"/><path fill="#7b5733" d="M42 24L56 28L54 50H44L42 36z"/>');
+ICO.smg=svg('<path fill="#3a3f45" d="M6 22H48V34H6z"/><path fill="#24272b" d="M22 34H30V54H22zM38 34H46L50 48H42zM48 24H60V28H48z"/>');
+ICO.crossbow=svg('<path fill="none" stroke="#9a7348" stroke-width="5" d="M10 26Q32 2 54 26"/><path fill="none" d="M10 26L32 32L54 26"/><path fill="#7b5733" d="M28 10H36V58H28z"/>');
+ICO.bolt=svg('<path fill="#9a7348" d="M16 44L42 18L46 22L20 48z"/><path fill="#b9c0c7" d="M40 12L54 10L52 24z"/><path fill="#b02a1a" d="M10 46L18 42L22 46L18 54z"/>');
+// рецепты: заголовки разделов пропадали вместе с убранными луком и стрелами
+const at=id=>RECIPES.findIndex(r=>r.id===id);
+RECIPES[at('hrifle')].g='Оружие';RECIPES[at('bullet')].g='Боеприпасы';
+RECIPES.splice(at('bullet'),0,{id:'revolver',cost:{metal:70,wood:20}},{id:'smg',cost:{metal:140,wood:40,cloth:10}},{id:'crossbow',cost:{wood:80,metal:30,cloth:20}});
+RECIPES.push({id:'bolt',n:8,cost:{wood:15,metal:5}});
+LOOT.push(['revolver',1,1,.8],['smg',1,1,.3],['crossbow',1,1,1],['bolt',6,14,4]);
+}
 const LOOT_W=LOOT.reduce((a,l)=>a+l[3],0);
+
 function rollGift(){
  const r={},rolls=2+(Math.random()<.45?1:0)+(Math.random()<.15?1:0);
  for(let i=0;i<rolls;i++){let w=Math.random()*LOOT_W,l=LOOT[0];for(const x of LOOT){w-=x[3];if(w<=0){l=x;break}}
@@ -3213,6 +3234,53 @@ remake('bow',g=>{
  hand(g,0,-.04,.03,-.3,0,0)},true,[0,0,-.5]);
 
 // ---- Предметы-постройки в руках ----
+// ---- Револьвер, ПП, арбалет (детальные) ----
+{const red2=SM({color:0xc23a22,roughness:.5}),PI=Math.PI,H=PI/2;
+const side=(g,pts,w,m,bev=.005)=>ex(g,pts,w,m,0,0,0,0,H,0,bev); // профиль: [вперёд, вверх]
+const tube=(g,r,l,m,x,y,z,sg=24)=>c(g,r,r,l,m,x,y,z,H,0,0,sg);
+remake('revolver',g=>{
+ side(g,[[-.085,.03],[.075,.03],[.07,0],[.02,-.02],[-.065,-.02]],.036,blued);
+ b(g,.03,.014,.16,blued,0,.115,-.005);b(g,.038,.1,.035,blued,0,.07,.063);b(g,.034,.095,.03,blued,0,.072,-.075);
+ tube(g,.045,.092,steel,0,.065,-.008);
+ for(let i=0;i<6;i++){const a=i*PI/3,cs=Math.cos(a),sn=Math.sin(a);tube(g,.009,.055,darkM,cs*.041,.065+sn*.041,.008,10);tube(g,.009,.004,brass,cs*.027,.065+sn*.027,.039,10)}
+ tube(g,.019,.27,steel,0,.085,-.22);tube(g,.022,.012,blued,0,.085,-.355);tube(g,.01,.004,darkM,0,.085,-.362);
+ side(g,[[.085,.07],[.355,.07],[.335,.046],[.1,.032]],.024,steel);tube(g,.006,.2,blued,0,.043,-.18,10);
+ b(g,.012,.012,.27,blued,0,.108,-.22);side(g,[[.315,.112],[.355,.112],[.345,.138]],.007,red2,.001);
+ b(g,.028,.016,.014,darkM,0,.128,.055);side(g,[[-.082,.09],[-.075,.12],[-.115,.138],[-.11,.115],[-.095,.08]],.014,steel,.003);
+ tor(g,.032,.005,blued,0,-.02,-.012,0,H,PI,PI);b(g,.008,.034,.009,steel,0,-.025,-.008,.3);
+ side(g,[[-.055,.008],[-.022,-.005],[-.05,-.075],[-.062,-.145],[-.128,-.158],[-.125,-.08],[-.09,.025]],.046,gWoodD,.01);
+ for(const x of[-.034,.034]){c(g,.009,.009,.004,brass,x,-.07,.085,0,0,H,12)}
+ hand(g,0,-.09,.09,-.2,0,0)},true,[0,.085,-.38]);
+remake('smg',g=>{
+ side(g,[[-.16,.1],[.19,.1],[.205,.075],[.205,.02],[-.16,.02]],.06,blued,.008);
+ b(g,.03,.008,.3,steel,0,.11,-.01);for(let i=0;i<13;i++)b(g,.036,.008,.011,darkM,0,.118,-.15+i*.023);
+ tube(g,.015,.1,steel,0,.065,-.255);tube(g,.029,.15,darkM,0,.065,-.375);for(let i=0;i<5;i++)tor(g,.029,.003,steel,0,.065,-.32-i*.028);
+ tube(g,.011,.004,polymer,0,.065,-.452);
+ side(g,[[-.1,.025],[.12,.025],[.11,-.012],[-.08,-.018]],.054,polymer);
+ side(g,[[.045,.02],[.1,.02],[.115,-.11],[.145,-.23],[.092,-.24],[.062,-.12]],.036,darkM);b(g,.042,.012,.065,steel,0,-.237,-.118,.2);
+ for(const d of[.064,.082])side(g,[[d,-.01],[d+.006,-.01],[d+.03,-.2],[d+.024,-.2]],.044,blued,.001);
+ side(g,[[-.062,-.012],[-.012,-.012],[-.044,-.155],[-.1,-.148]],.046,polymer,.009);
+ for(let i=0;i<5;i++)b(g,.056,.006,.04,darkM,0,-.05-i*.02,.05+i*.0055,.25);
+ tor(g,.032,.005,blued,0,-.018,-.01,0,H,PI,PI);b(g,.008,.032,.009,steel,0,-.03,-.008,.3);
+ b(g,.004,.028,.075,darkM,.036,.072,-.04);c(g,.008,.008,.035,steel,.048,.085,.05,0,0,H,12);
+ for(const x of[-.02,.02])tube(g,.007,.22,steel,x,.055,.26,12);b(g,.062,.125,.022,polymer,0,.02,.375);
+ tor(g,.018,.004,blued,0,.14,-.17);b(g,.004,.022,.004,red2,0,.132,-.17);b(g,.03,.022,.012,darkM,0,.132,.13);
+ hand(g,0,-.095,.075,-.2,0,0);hand(g,0,-.03,-.24,-.1,0,0)},true,[0,.065,-.46]);
+remake('crossbow',g=>{
+ side(g,[[-.3,.012],[-.3,-.11],[-.25,-.12],[-.12,-.055],[0,-.045],[.34,-.025],[.385,.005],[.375,.035],[-.1,.038],[-.19,.015]],.052,gWood,.01);
+ b(g,.062,.13,.016,leather,0,-.05,.31);b(g,.022,.012,.46,blued,0,.046,-.15);
+ const seg=(x0,z0,x1,z1,h,d,m,y)=>b(g,Math.hypot(x1-x0,z1-z0)+.008,h,d,m,(x0+x1)/2,y,(z0+z1)/2,0,Math.atan2(z0-z1,x1-x0),0);
+ for(const s of[-1,1]){const P=t=>[s*t*.3,-.37+.11*t*t];
+  for(let i=0;i<7;i++){const a=P(i/7),e=P((i+1)/7);seg(a[0],a[1],e[0],e[1],.034-i*.0025,.034-i*.002,i<6?blued:steel,.03)}
+  seg(s*.3,-.26,0,-.11,.006,.006,rope,.05);c(g,.022,.022,.016,steel,s*.29,.03,-.268,0,0,0,16)}
+ for(let i=-2;i<=2;i++)b(g,.007,.06,.052,leather,i*.012,.028,-.362);
+ tor(g,.048,.007,steel,0,.01,-.43,H,0,0);
+ tube(g,.008,.31,gWoodD,0,.062,-.265,10);cone(g,.019,.06,steel,0,.062,-.45,-H);
+ for(const a of[0,2.1,-2.1])b(g,.003,.028,.07,red2,-Math.sin(a)*.016,.062+Math.cos(a)*.016,-.14,0,0,a);
+ tube(g,.017,.03,brass,0,.045,-.09,16);
+ tor(g,.038,.005,blued,0,-.042,-.01,0,H,PI,PI);b(g,.008,.038,.009,steel,0,-.058,-.008,.3);
+ hand(g,0,-.095,.085,-.2,0,0);hand(g,0,-.07,-.2,-.1,0,0)},true,[0,.062,-.48]);
+}
 remake('bplan',g=>{const m=new THREE.Group();m.rotation.z=-.22;g.add(m);
  b(m,.5,.36,.025,SM({color:0x2a5f9e,roughness:.8}),0,.1,0);b(m,.54,.04,.05,gWoodD,0,.3,0);b(m,.54,.04,.05,gWoodD,0,-.1,0);
  for(let i=0;i<4;i++)b(m,.36-i*.04,.01,.004,SM({color:0xe8f0ff}),0,.24-i*.05,.016);
@@ -3633,7 +3701,7 @@ function setHeld(o,id){
   if(d.type==='ranged'){
     o.heldMode=2;
     if(id==='bow'){mk(.04,.8,.06,0x6b4a2b,0,-.2,0)}
-    else{mk(.07,id==='pistol'?.3:.7,.1,0x2b2f33,0,id==='pistol'?-.1:-.3,-.02);mk(.06,.12,.07,0x4e3420,0,0,.08)}
+    else{const sm=id==='pistol'||id==='revolver';mk(.07,sm?.3:.7,.1,0x2b2f33,0,sm?-.1:-.3,-.02);mk(.06,.12,.07,0x4e3420,0,0,.08);if(id==='crossbow')mk(.5,.05,.05,0x4e3420,0,-.6,-.02)}
   }else if(d.type==='tool'){
     o.heldMode=1;
     mk(.045,.7,.045,0x7b5733,0,-.22,0);mk(.26,.12,.07,0x8a8d8f,0,-.55,0);
