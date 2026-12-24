@@ -1473,7 +1473,7 @@ function projHit(x,y,z){
  return false;
 }
 function updProj(dt){
- updExpl(dt);updFx(dt);updNew(dt);
+ updExpl(dt);updFx(dt);if(window.__gameOk)updNew(dt);
  for(const p of PROJ){
   if(!p.on)continue;p.life-=dt;if(p.life<=0){p.on=false;p.m.visible=false;continue}
   const steps=Math.max(1,Math.ceil(p.v.length()*dt/(p.kind==='rocket'?.15:.3))),h=dt/steps;let hit=false;
