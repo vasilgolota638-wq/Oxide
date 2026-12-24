@@ -1525,7 +1525,7 @@ function shoot(def){
  _o.set(scoped?0:.28,scoped?0:-.17,-.8).applyMatrix4(camera.matrixWorld);
  _t.copy(camera.position).addScaledVector(_d,60).sub(_o).normalize();       // целимся в точку у перекрестия
  if(window.__ooAimPt)_t.copy(window.__ooAimPt).sub(_o).normalize();         // админ-аим: пуля летит прямо в голову цели
- const SP=(window.__ooAimPt&&!(def.pellets>1))?0:def.spread;
+ const SP=(window.__ooAimPt&&!(def.pellets>1))?0:def.spread*(scoped?.6:1);
  for(let i=0;i<(def.pellets||1);i++){
   const p=PROJ.find(q=>!q.on&&q.kind===def.kind);if(!p)break;
   p.on=true;p.wid=wid;p.dmg=def.dmg||20;p.life=def.life||(def.kind==='arrow'?2.5:.8);p.g=def.g||0;p.m.visible=true;p.m.position.copy(_o);
@@ -2013,7 +2013,7 @@ const layoutStoreKey='old_oxide_button_layout_landscape_v13';
 function layoutElements(){
   // Быстрые слоты не передаются редактору раскладки: они всегда закреплены
   // по центру нижнего края и не могут быть сдвинуты старыми координатами.
-  return [...document.querySelectorAll('.topbar .stat,#menuBtn,#hint,#joy,#runBtn,#actions .action,#bottom .hot')];
+  return [...document.querySelectorAll('.topbar .stat,#menuBtn,#hint,#joy,#runBtn,#actions .action,#bottom .hot,#aimBtn')];
 }
 function prepareLayoutElements(){
   const hud=document.querySelector('#hud');
@@ -2048,7 +2048,18 @@ function prepareLayoutElements(){
    let wantedLeft=(GAME_W()-cols*safeCellW)/2+(index%cols)*safeCellW+(safeCellW-r.width)/2;
    let wantedTop=(GAME_H()-rows*cellH)/2+18+Math.floor(index/cols)*cellH+(cellH-r.height)/2;
    // Keep all five quick-item slots visible along the bottom center of the screen.
-   if(el.classList.contains('hot')){
+   {// раскладка под два больших пальца: слева ходьба, справа огонь и прицел, центр свободен
+     const W=GAME_W(),H=GAME_H(),id=el.id,set=(x,y,w=r.width,h=r.height)=>{wantedLeft=x;wantedTop=y;r={left:0,top:0,width:w,height:h}};
+     if(id==='joy')set(24,H-r.height-18);
+     else if(id==='runBtn')set(58,H-(document.querySelector('#joy').offsetHeight||136)-r.height-28);
+     else if(id==='useBtn')set(W-112,H-112,88,88);
+     else if(id==='aimBtn')set(W-100,H-190,64,64);
+     else if(id==='invBtn')set(Math.min(W/2+156,W-220),H-62,100,50);
+     else if(id==='menuBtn')set(10,8);
+     else if(id==='hint')set((W-r.width)/2,52);
+     else if(id==='hp'||el.classList.contains('stat')){const n=el.querySelector('#hp')?0:el.id==='mpStat'?1:el.id==='saveStat'?2:3;set(W-r.width-10,8+n*38)}
+    }
+    if(el.classList.contains('hot')){
     const hotIndex=[...document.querySelectorAll('#bottom .hot')].indexOf(el);
     const gap=5,total=5*r.width+4*gap;
     wantedLeft=(GAME_W()-total)/2+hotIndex*(r.width+gap);
@@ -4103,7 +4114,7 @@ function setHeld(o,id){
   const mk=(w,hh,dd,col,x,y,z)=>{const m=new THREE.Mesh(new THREE.BoxGeometry(w,hh,dd),new THREE.MeshLambertMaterial({color:col}));m.position.set(x,y,z);m.castShadow=true;h.add(m);return m};
   if(d.type==='ranged'){
     o.heldMode=2;
-    if(window.__remoteGun&&['pistol','lmg','sniper','grenade'].includes(id)){h.add(window.__remoteGun(id));return}
+    if(window.__remoteGun&&['pistol','pump','lmg','sniper','grenade'].includes(id)){h.add(window.__remoteGun(id));return}
     if(id==='grenade'){mk(.13,.15,.13,0x4f6138,0,-.1,0)}
     else if(id==='sniper'||id==='lmg'||id==='pump'){mk(.07,id==='sniper'?1:.8,.1,0x2b2f33,0,-.35,-.02);mk(.07,.25,.09,0x4e3420,0,.1,.03);if(id==='sniper')mk(.05,.3,.05,0x111111,0,-.2,-.1);if(id==='lmg')mk(.14,.14,.16,0x4a5a3a,0,-.25,.1)}
     else if(id==='bow'){mk(.04,.8,.06,0x6b4a2b,0,-.2,0)}
@@ -5094,12 +5105,25 @@ B.grenade=()=>{
  put('steel',new THREE.CylinderGeometry(.029,.033,.022,14),0,.082,0);put('blued',new THREE.CylinderGeometry(.018,.022,.035,12),0,.108,0);put('brass',new THREE.CylinderGeometry(.031,.031,.006,14),0,.073,0);
  const lv=prof([[-.02,.127],[.035,.127],[.082,.06],[.086,-.045],[.076,-.045],[.07,.055],[.028,.112],[-.02,.112]],.026,.003);lv.rotateY(H);put('steel',lv);
  rod('brass',.004,[-.028,.105,0],[.018,.105,0]);tor('brass',.028,.004,-.052,.095,0)};
+B.pump=()=>{M.red=M.red||new THREE.MeshStandardMaterial({color:0xb3261e,roughness:.45});
+ ext('blued',[[.09,.045],[.07,.058],[-.13,.058],[-.15,.04],[-.15,-.045],[.03,-.05],[.09,-.03]],.064,.012);
+ cy('blued',.02,.6,0,.028,-.44);tor('steel',.02,.004,0,.028,-.74);bx('steel',.008,.006,.56,0,.05,-.43);cy('brass',.006,.012,0,.059,-.72);
+ cy('blued',.018,.5,0,-.018,-.39);cy('steel',.022,.03,0,-.018,-.645);bx('steel',.036,.076,.018,0,.004,-.6);
+ ext('wood',[[-.47,.002],[-.45,.012],[-.29,.012],[-.27,0],[-.29,-.052],[-.45,-.052]],.066,.016);
+ for(let i=0;i<7;i++)bx('poly',.069,.042,.006,0,-.022,-.425+i*.018);
+ for(const s of[-1,1])bx('steel',.005,.01,.14,s*.024,-.012,-.21);
+ bx('steel',.004,.026,.085,.032,.022,-.055);bx('poly',.03,.004,.09,0,-.051,-.06);
+ bx('poly',.006,.028,.125,-.035,.002,-.025);for(let i=0;i<4;i++){const z=-.07+i*.03;
+  put('red',new THREE.CylinderGeometry(.01,.01,.05,10),-.046,.008,z);put('brass',new THREE.CylinderGeometry(.0105,.0105,.014,10),-.046,-.024,z)}
+ tor('blued',.03,.005,0,-.052,.035,H,PI,PI);bx('steel',.008,.028,.008,0,-.062,.03,-.3);
+ ext('wood',[[.09,.045],[.17,.01],[.45,.02],[.46,-.14],[.41,-.145],[.2,-.075],[.17,-.13],[.11,-.135],[.1,-.045],[.07,-.035]],.056,.016);
+ bx('poly',.062,.165,.028,0,-.06,.468)};
 const G={};for(const id in B){P={};B[id]();G[id]=Object.entries(P).map(([k,a])=>[mergeGeometries(a,false),M[k]])}
 window.__gun=id=>{const g=new THREE.Group();for(const[ge,m]of G[id]){const o=new THREE.Mesh(ge,m);o.castShadow=true;g.add(o)}return g};
 // вид от других игроков
 window.__remoteGun=id=>{const w=window.__gun(id);if(id==='grenade')w.position.y=-.1;else{w.rotation.x=-H;w.position.set(0,...(id==='pistol'?[-.032,-.11]:[-.11,-.09]))}return w};
 // в руках: убираем старые детали, руки (BufferGeometry) остаются
-const MZ={pistol:[0,.07,-.4],lmg:[0,.02,-.84],sniper:[0,.022,-.93]};
+const MZ={pump:[0,.028,-.76],pistol:[0,.07,-.4],lmg:[0,.02,-.84],sniper:[0,.022,-.93]};
 for(const id in B){const g=heldGroups[id];for(const o of[...g.children])if(o.geometry&&o.geometry.type!=='BufferGeometry')g.remove(o);
  g.add(window.__gun(id));if(MZ[id])g.userData.muzzle.set(...MZ[id])}}
 
@@ -5113,14 +5137,28 @@ function boomNade(p){explode(p.x,p.y,p.z);if(window.MP)window.MP.netSnd('big');
  if(window.MP){const o=window.MP.peers();for(const id in o){const q=o[id];if(q.active===false||q.hp<=0)continue;if((d=dm(q.g.position.x,q.g.position.y+1,q.g.position.z))>0)window.MP.damage(id,d)}}
  const c=camera.position;if((d=dm(c.x,c.y-.6,c.z))>0)hurtPlayer(d)}
 const scopeEl=document.createElement('div');scopeEl.style.cssText='position:fixed;inset:0;display:none;pointer-events:none;z-index:3;background:linear-gradient(#000,#000) center/1px 100% no-repeat,linear-gradient(#000,#000) center/100% 1px no-repeat,radial-gradient(circle at center,transparent 36vmin,#000 36.5vmin)';document.body.appendChild(scopeEl);
-const scopeBtn=document.createElement('button');scopeBtn.textContent='🔭';scopeBtn.style.cssText='position:fixed;right:16px;top:42%;width:58px;height:58px;border-radius:50%;font-size:26px;background:#26382acc;border:1px solid #a5b493;display:none;z-index:4;touch-action:none';document.body.appendChild(scopeBtn);
-function setScope(on){if(on===scoped)return;scoped=on;if(on){baseFov=camera.fov;camera.fov=20}else camera.fov=baseFov;camera.updateProjectionMatrix();scopeEl.style.display=on?'block':'none'}
+const scopeBtn=document.createElement('button');scopeBtn.id='aimBtn';scopeBtn.textContent='🎯';
+const aimCss=document.createElement('style');aimCss.textContent='#aimBtn{position:fixed;width:64px;height:64px;border-radius:50%;border:2px solid #cfd3c8aa;background:#26382acc;font-size:28px;padding:0;z-index:5;touch-action:none;pointer-events:auto;visibility:hidden}#aimBtn.on,#aimBtn.layout-target{visibility:inherit}#useBtn{border-radius:50%!important}';document.head.appendChild(aimCss);
+document.querySelector('#hud').appendChild(scopeBtn);
+const canAim=()=>{const i=started&&slots[selected];if(!i)return false;const d=itemDefs[i.id];return !!(d&&d.type==='ranged'&&d.kind!=='nade'&&heldGroups[i.id])};
+let aimItem=null;
+function aimPos(g){const u=g.userData,flat=g===heldGroups.rifle||g===heldGroups.rlauncher;
+ const q=new THREE.Quaternion();if(flat)q.setFromUnitVectors(u.muzzle.clone().normalize(),new THREE.Vector3(0,0,-1));u.aimR=new THREE.Euler().setFromQuaternion(q);const rot=new THREE.Matrix4().makeRotationFromQuaternion(q);g.updateMatrixWorld(true);const inv=g.matrixWorld.clone().invert(),box=new THREE.Box3();
+ g.traverse(o=>{if(!o.isMesh)return;o.geometry.computeBoundingBox();box.union(o.geometry.boundingBox.clone().applyMatrix4(rot.clone().multiply(inv).multiply(o.matrixWorld)))});
+ const bow=g===heldGroups.bow||g===heldGroups.crossbow;
+ return new THREE.Vector3(flat?0:-u.muzzle.x,bow?-u.muzzle.y-.04:-box.max.y-.008,u.hip.z)}
+function setScope(on){if(on===scoped)return;scoped=on;if(on){baseFov=camera.fov;aimItem=slots[selected].id;camera.fov=aimItem==='sniper'?20:52}else camera.fov=baseFov;camera.updateProjectionMatrix();scopeEl.style.display=on&&aimItem==='sniper'?'block':'none';scopeBtn.style.background=on?'#8a7a2acc':'#26382acc'}
 const holds=id=>started&&slots[selected]&&slots[selected].id===id;
-scopeBtn.addEventListener('pointerdown',e=>{e.preventDefault();e.stopPropagation();setScope(!scoped)});
-addEventListener('keydown',e=>{if(e.code==='KeyV'&&holds('sniper'))setScope(!scoped)});
-addEventListener('mousedown',e=>{if(e.button===2&&holds('sniper'))setScope(!scoped)});
+scopeBtn.addEventListener('pointerdown',e=>{e.preventDefault();e.stopPropagation();if(canAim())setScope(!scoped)});
+addEventListener('keydown',e=>{if(e.code==='KeyV'&&canAim())setScope(!scoped)});
+addEventListener('mousedown',e=>{if(e.button===2&&canAim())setScope(!scoped)});
 function updNew(dt){
- const sn=holds('sniper');scopeBtn.style.display=sn?'block':'none';if(!sn)setScope(false);if(scoped&&activeHeld)activeHeld.visible=false;else if(sn&&activeHeld)activeHeld.visible=true;
+ const can=canAim();scopeBtn.classList.toggle('on',can);if(scoped&&(!can||slots[selected].id!==aimItem))setScope(false);
+ for(const k in heldGroups){const g=heldGroups[k],u=g.userData;if(!u.ranged||!u.rp)continue;
+  if(!u.hip){u.hip=u.rp.clone();u.hipR=u.rr.clone()}
+  const on=scoped&&g===activeHeld;if(on&&!u.aim)u.aim=aimPos(g);
+  u.rp.lerp(on?u.aim:u.hip,.3);for(const ax of['x','y','z'])u.rr[ax]+=((on?u.aimR[ax]:u.hipR[ax])-u.rr[ax])*.3}
+ if(activeHeld&&can)activeHeld.visible=!(scoped&&aimItem==='sniper');
  if(performance.now()-lmgAt>250)itemDefs.lmg.spread=Math.max(.012,itemDefs.lmg.spread-dt*.1);
  if(keys.e&&holds('lmg'))useItem();
  if(activeHeld&&activeHeld===heldGroups.grenade&&!slots[selected])selectSlot(selected,true);
