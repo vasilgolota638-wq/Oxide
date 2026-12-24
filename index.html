@@ -1380,7 +1380,12 @@ function sfx(k,vol=1,pan=0,far=0){       // vol — громкость, pan — 
   G.connect(tail);const out=G;
   const tone=(f0,f1,d,type,v,t0=0)=>{const o=AC.createOscillator(),g=AC.createGain();o.type=type;o.frequency.setValueAtTime(f0,T+t0);o.frequency.exponentialRampToValueAtTime(f1,T+t0+d);g.gain.setValueAtTime(v,T+t0);g.gain.exponentialRampToValueAtTime(.0001,T+t0+d);o.connect(g);g.connect(out);o.start(T+t0);o.stop(T+t0+d+.02)};
   const noise=(d,v,f,q,t0=0,ft='bandpass')=>{const n=(AC.sampleRate*d)|0,b=AC.createBuffer(1,n,AC.sampleRate),a=b.getChannelData(0);for(let i=0;i<n;i++)a[i]=(Math.random()*2-1)*Math.pow(1-i/n,2.3);const s=AC.createBufferSource(),g=AC.createGain();s.buffer=b;g.gain.value=v;if(f){const fl=AC.createBiquadFilter();fl.type=ft;fl.frequency.value=f;fl.Q.value=q||.8;s.connect(fl);fl.connect(g)}else s.connect(g);g.connect(out);s.start(T+t0)};
-  if(k==='pistol'){noise(.05,.8,3200,.8);noise(.2,.5,1000,.6);tone(230,45,.11,'sine',.55);noise(.35,.12,450,.5,.03,'lowpass')}
+  if(k==='sniper'){noise(.07,1,2600,.6);tone(150,25,.45,'sine',.9);noise(.9,.3,300,.4,.05,'lowpass')}
+  else if(k==='pump'){noise(.1,1,1800,.5);tone(80,22,.3,'square',.3);tone(700,300,.05,'square',.15,.35);tone(350,800,.05,'square',.15,.5)}
+  else if(k==='lmg'){noise(.06,.9,2200,.7);tone(120,35,.12,'sawtooth',.4)}
+  else if(k==='katana'){noise(.22,.35,3500,2.5)}
+  else if(k==='nade'){tone(1800,900,.04,'square',.2);noise(.15,.2,900,1,.08)}
+  else if(k==='pistol'){noise(.05,.8,3200,.8);noise(.2,.5,1000,.6);tone(230,45,.11,'sine',.55);noise(.35,.12,450,.5,.03,'lowpass')}
   else if(k==='rifle'){noise(.04,.85,3800,.8);noise(.16,.55,1300,.7);tone(170,40,.1,'sine',.6);noise(.28,.1,400,.5,.02,'lowpass')}
   else if(k==='shotgun'){noise(.06,.9,3000,.6);noise(.4,.8,700,.5);tone(100,25,.32,'sine',.8);tone(60,25,.35,'square',.18);noise(.6,.2,300,.4,.04,'lowpass');tone(900,500,.03,'square',.12,.5);tone(500,900,.04,'square',.12,.62)}
   else if(k==='bow'){tone(700,150,.1,'triangle',.3);tone(210,205,.35,'sine',.18);noise(.2,.14,4200,1,0,'highpass')}
@@ -1468,7 +1473,7 @@ function projHit(x,y,z){
  return false;
 }
 function updProj(dt){
- updExpl(dt);updFx(dt);
+ updExpl(dt);updFx(dt);updNew(dt);
  for(const p of PROJ){
   if(!p.on)continue;p.life-=dt;if(p.life<=0){p.on=false;p.m.visible=false;continue}
   const steps=Math.max(1,Math.ceil(p.v.length()*dt/(p.kind==='rocket'?.15:.3))),h=dt/steps;let hit=false;
@@ -1517,7 +1522,7 @@ function shoot(def){
  if(countItem(def.ammo)<1){toast('Нет боеприпасов: '+itemDefs[def.ammo].name);sfx('dry');return}
  const emptied=takeItem(def.ammo,1);hitCooldown=def.cd;swingElapsed=0;kick(def);
  camera.updateMatrixWorld();camera.getWorldDirection(_d);
- _o.set(.28,-.17,-.8).applyMatrix4(camera.matrixWorld);
+ _o.set(scoped?0:.28,scoped?0:-.17,-.8).applyMatrix4(camera.matrixWorld);
  _t.copy(camera.position).addScaledVector(_d,60).sub(_o).normalize();       // целимся в точку у перекрестия
  if(window.__ooAimPt)_t.copy(window.__ooAimPt).sub(_o).normalize();         // админ-аим: пуля летит прямо в голову цели
  const SP=(window.__ooAimPt&&!(def.pellets>1))?0:def.spread;
@@ -1526,7 +1531,9 @@ function shoot(def){
   p.on=true;p.wid=wid;p.dmg=def.dmg||20;p.life=def.life||(def.kind==='arrow'?2.5:.8);p.g=def.g||0;p.m.visible=true;p.m.position.copy(_o);
   p.v.set(_t.x+(Math.random()-.5)*SP*2,_t.y+(Math.random()-.5)*SP*2,_t.z+(Math.random()-.5)*SP*2).normalize().multiplyScalar(def.speed);
  }
- if(def.kind==='bullet'&&activeHeld&&activeHeld.userData.muzzle){flashM.position.copy(activeHeld.userData.rp).add(activeHeld.userData.muzzle);flashM.scale.setScalar(def.pellets>1?1.2:.65+Math.random()*.25);flashM.visible=true;flashT=.05}
+ if(def.kind==='nade')throwNade();
+  if(def===itemDefs.lmg){def.spread=Math.min(.06,def.spread+.004);lmgAt=performance.now()}
+  if(def.kind==='bullet'&&activeHeld&&activeHeld.userData.muzzle){flashM.position.copy(activeHeld.userData.rp).add(activeHeld.userData.muzzle);flashM.scale.setScalar(def.pellets>1?1.2:.65+Math.random()*.25);flashM.visible=true;flashT=.05}
  if(def===itemDefs.hrifle){hrShot.cloneNode().play().catch(()=>{});setTimeout(()=>hrReload.cloneNode().play().catch(()=>{}),500)}else sfx(def.snd);if(window.MP&&window.MP.netSnd)window.MP.netSnd(def.snd);emptied?renderHotbar():updHotLabels();updAmmo();
 }
 function updHotLabels(){document.querySelectorAll('#bottom .hot').forEach((el,i)=>{const it=slots[i],sm=el.querySelector('small');if(sm&&it)sm.textContent=it.count>1?it.count:''})}
@@ -1630,7 +1637,7 @@ const LOOT=[ // [id, min, max, вес]
  ['ipick',1,1,1.5],['iaxe',1,1,1.5],['pistol',1,1,1.2],['shotgun',1,1,.6],['rifle',1,1,.3]
 ];
 // оставлено только одно оружие: охотничья винтовка
-const BANNED=new Set(['bow','pistol','shotgun','spear','machete','arrow','shell']);window.__BANNED=BANNED;
+const BANNED=new Set(['bow','pistol','shotgun','spear','machete','arrow']);window.__BANNED=BANNED;
 for(const list of[LOOT,RECIPES])for(let i=list.length-1;i>=0;i--)if(BANNED.has(list[i].id||list[i][0]))list.splice(i,1);
 LOOT.push(['hrifle',1,1,.4]);
 // ================== НОВОЕ ОРУЖИЕ: револьвер, ПП, арбалет ==================
@@ -1651,6 +1658,22 @@ const at=id=>RECIPES.findIndex(r=>r.id===id);
 RECIPES[at('hrifle')].g='Оружие';RECIPES[at('bullet')].g='Боеприпасы';
 RECIPES.splice(at('bullet'),0,{id:'revolver',cost:{metal:70,wood:20}},{id:'smg',cost:{metal:140,wood:40,cloth:10}},{id:'crossbow',cost:{wood:80,metal:30,cloth:20}});
 RECIPES.push({id:'bolt',n:8,cost:{wood:15,metal:5}});
+Object.assign(itemDefs,{
+ sniper:{name:'Снайперская винтовка',short:'Снайперка',icon:'🎯',stack:1,type:'ranged',ammo:'bullet',kind:'bullet',cd:2.2,speed:340,pellets:1,spread:.0004,dmg:90,snd:'sniper',desc:'Оптика: кнопка 🔭, V или правая кнопка мыши'},
+ pump:{name:'Помповый дробовик',short:'Помпа',icon:'💥',stack:1,type:'ranged',ammo:'shell',kind:'bullet',cd:.9,speed:220,pellets:8,spread:.055,dmg:14,snd:'pump',desc:'8 дробин'},
+ lmg:{name:'Ручной пулемёт',short:'Пулемёт',icon:'🔫',stack:1,type:'ranged',ammo:'bullet',kind:'bullet',cd:.1,speed:300,pellets:1,spread:.012,dmg:9,auto:true,snd:'lmg',desc:'Разброс растёт при стрельбе'},
+ katana:{name:'Катана',short:'Катана',icon:'🗡️',stack:1,type:'tool',tree:0,rock:0,ore:0,cd:.7,desc:'Широкий быстрый взмах'},
+ grenade:{name:'Граната',short:'Граната',icon:'💣',stack:10,type:'ranged',ammo:'grenade',kind:'nade',cd:1,speed:0,pellets:1,spread:0,snd:'nade',desc:'Взрыв через 3 с. Ранит и тебя'}});
+Object.assign(PVP_RANGED,{sniper:-90,pump:-14,lmg:-9});
+ICO.sniper=svg('<path fill="#4a5a3a" d="M4 30H44L60 36V44L40 38H4z"/><path fill="#24272b" d="M18 18H42V26H18zM26 26H32V30H26z"/>');
+ICO.pump=svg('<path fill="#3a3f45" d="M4 24H42V30H4z"/><path fill="#7b5733" d="M12 32H30V40H12zM40 24L60 34V46L40 34z"/>');
+ICO.lmg=svg('<path fill="#3a3f45" d="M2 24H46V34H2zM46 26L62 30V42L46 34z"/><path fill="#4a5a3a" d="M22 34H40V52H22z"/><path fill="none" d="M10 34L4 52M10 34L16 52"/>');
+ICO.katana=svg('<path fill="#d8dee3" d="M20 40Q38 24 58 4Q52 26 26 46z"/><path fill="#c9a23a" d="M16 36L30 50L26 52L14 40z"/><path fill="#24272b" d="M18 44L22 48L10 60L6 56z"/>');
+ICO.grenade=svg('<circle fill="#4f6138" cx="32" cy="39" r="18"/><path fill="#8d949b" d="M26 14H38V22H26zM36 14L50 30L46 32L36 20z"/>');
+for(const[id,cost,n]of[['sniper',{metal:200,wood:80,cloth:20}],['pump',{metal:90,wood:60}],['lmg',{metal:260,wood:60,cloth:30}],['katana',{metal:80,cloth:10}],['grenade',{metal:30,powder:30},2]])RECIPES.splice(at('bullet'),0,{g:'Оружие',id,cost,n});
+RECIPES[at('bullet')].g='Боеприпасы';
+{const i=at('shell');if(i>=0){const[r]=RECIPES.splice(i,1);delete r.g;RECIPES.splice(at('bullet')+1,0,r)}}
+LOOT.push(['sniper',1,1,.2],['pump',1,1,.6],['lmg',1,1,.15],['katana',1,1,.8],['grenade',1,3,1]);
 LOOT.push(['revolver',1,1,.8],['smg',1,1,.3],['crossbow',1,1,1],['bolt',6,14,4]);
 }
 const LOOT_W=LOOT.reduce((a,l)=>a+l[3],0);
@@ -1723,7 +1746,8 @@ function animHeld(){
  if(u.ranged){ // резкий удар назад и вверх, затем пружинный возврат с лёгким перелётом
   const e=(t-.1)/.9,r=(t<.1?t/.1:(1-e)**3-.22*Math.sin(Math.PI*e)*(1-e))*(t<1?rcK:0);
   g.rotation.set(u.rr.x+r*.3,u.rr.y+r*.035*rcS,u.rr.z+r*.09*rcS);g.position.set(u.rp.x+bx+r*.008*rcS,u.rp.y+by+r*.022,u.rp.z+r*.085)}
- else{g.rotation.set(u.rr.x+q*(u.pro?-.9:1.05),u.rr.y+q*.16,u.rr.z-q*(u.pro?.45:1.12));g.position.set(u.rp.x+q*.08+bx,u.rp.y-q*.12+by,u.rp.z-q*(u.pro?.08:-.06))}
+ else if(g===heldGroups.katana){const w=t<1?Math.sin(Math.PI*t):0,a=1-2*t;g.rotation.set(u.rr.x-w*.7,u.rr.y+w*a*.9,u.rr.z+w*1.2);g.position.set(u.rp.x+w*(a*.45-.2)+bx,u.rp.y+w*.08+by,u.rp.z-w*.1)}
+  else{g.rotation.set(u.rr.x+q*(u.pro?-.9:1.05),u.rr.y+q*.16,u.rr.z-q*(u.pro?.45:1.12));g.position.set(u.rp.x+q*.08+bx,u.rp.y-q*.12+by,u.rp.z-q*(u.pro?.08:-.06))}
 }
 function now2(){return performance.now()/1000}
 
@@ -1825,7 +1849,8 @@ function gather(){
  if(!def||def.type!=='tool'){toast('Выбери топор или кирку в быстром слоте');return}
  if(hitCooldown>0)return;
  hitCooldown=def.cd;swingElapsed=0;
- const pl=window.MP?window.MP.meleeTarget():null;if(pl){window.MP.damage(pl,MELEE_DMG[it.id]||10);sfx('hit');return}
+ if(it.id==='katana'){sfx('katana');if(window.MP)window.MP.netSnd('katana')}
+  const pl=window.MP?window.MP.meleeTarget():null;if(pl){window.MP.damage(pl,MELEE_DMG[it.id]||10);sfx('hit');return}
  const an=meleeTarget();if(an){hurtAnimal(an,MELEE_DMG[it.id]||10,an.x,an.y+an.s.h*.6,an.z);sfx('hit');return}
  const br=aimBarrel();if(br){hitBarrel(br,MELEE_DMG[it.id]||10);return}
  const o=nearest();if(!o){toast('Подойди ближе и наведи взгляд на ресурс');return}
@@ -2236,7 +2261,7 @@ const lerpA=(a,b,t)=>[a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t,a[2]+(b[2]-a[2])*t];
 let nightF=0,dnPhase=null,dnShadowT=0,dnT=0;
 itemDefs.meat={name:'Мясо',icon:'🥩',stack:100,type:'food',heal:20,desc:'Сырое мясо. Восстанавливает 20 здоровья'};
 itemDefs.bow.dmg=45;itemDefs.pistol.dmg=30;itemDefs.shotgun.dmg=16;itemDefs.rifle.dmg=5;itemDefs.hrifle.dmg=55;
-const MELEE_DMG={axe:14,iaxe:24,wpick:12,spick:14,ipick:18,spear:32,machete:26,hammer:36};
+const MELEE_DMG={katana:45,axe:14,iaxe:24,wpick:12,spick:14,ipick:18,spear:32,machete:26,hammer:36};
 function updDayNight(dt){
  dnT=((Date.now()-DAY_T0)%(2*PHASE_MS)+2*PHASE_MS)%(2*PHASE_MS)/PHASE_MS;   // 0..1 день, 1..2 ночь
  const a=dnT*Math.PI,e=Math.sin(a);
@@ -3091,7 +3116,7 @@ setInterval(()=>{const t=Date.now();
 },200);
 
 // ================== ВЕРСТАК И ИЗУЧЕНИЕ ==================
-const RESEARCH={larmor:50,iarmor:200,bullet:40,bolt:25,crossbow:60,revolver:80,hrifle:125,smg:150,rocket:100,rlauncher:200,rifle:250,c4:250};
+const RESEARCH={sniper:220,pump:90,lmg:250,grenade:150,larmor:50,iarmor:200,bullet:40,bolt:25,crossbow:60,revolver:80,hrifle:125,smg:150,rocket:100,rlauncher:200,rifle:250,c4:250};
 const RKEY='old_oxide_research_v1',WKEY='old_oxide_bench_v1';
 const known=new Set();try{for(const id of JSON.parse(localStorage.getItem(RKEY)||'[]'))known.add(id)}catch(e){}
 const isLocked=id=>id in RESEARCH&&!known.has(id);
@@ -3486,6 +3511,7 @@ function arm(g,wrist,elbow){const P=parts(),at=t=>wrist.clone().lerp(elbow,t);
 // локти задаются в координатах камеры, поэтому всегда уходят в нижние углы
 function arms(id,list){const g=heldGroups[id];g.updateMatrix();const inv=g.matrix.clone().invert();for(const[parent,wrist,e]of list){parent.updateMatrix();g.updateMatrixWorld(true);
  const w=wrist.clone();if(parent!==g)w.applyMatrix4(parent.matrix);arm(g,w,V3(...e).applyMatrix4(inv))}}
+window.__arms=(i,l)=>arms(i,l);window.__place=(...a)=>place(...a);
 function place(id,x,y,z){const g=heldGroups[id];g.position.set(x,y,z);g.userData.rp.copy(g.position);g.userData.pro=true}
 // кирки: две руки
 for(const[id,headMat,bandMat]of[['wpick',gWood,gWoodD],['spick',SM({map:stoneAxeMat.map,color:0xb8bbbd,roughness:.9,flatShading:true}),leather],['ipick',steel,blued]]){
@@ -4077,11 +4103,15 @@ function setHeld(o,id){
   const mk=(w,hh,dd,col,x,y,z)=>{const m=new THREE.Mesh(new THREE.BoxGeometry(w,hh,dd),new THREE.MeshLambertMaterial({color:col}));m.position.set(x,y,z);m.castShadow=true;h.add(m);return m};
   if(d.type==='ranged'){
     o.heldMode=2;
-    if(id==='bow'){mk(.04,.8,.06,0x6b4a2b,0,-.2,0)}
+    if(window.__remoteGun&&['pistol','lmg','sniper','grenade'].includes(id)){h.add(window.__remoteGun(id));return}
+    if(id==='grenade'){mk(.13,.15,.13,0x4f6138,0,-.1,0)}
+    else if(id==='sniper'||id==='lmg'||id==='pump'){mk(.07,id==='sniper'?1:.8,.1,0x2b2f33,0,-.35,-.02);mk(.07,.25,.09,0x4e3420,0,.1,.03);if(id==='sniper')mk(.05,.3,.05,0x111111,0,-.2,-.1);if(id==='lmg')mk(.14,.14,.16,0x4a5a3a,0,-.25,.1)}
+    else if(id==='bow'){mk(.04,.8,.06,0x6b4a2b,0,-.2,0)}
     else{const sm=id==='pistol'||id==='revolver';mk(.07,sm?.3:.7,.1,0x2b2f33,0,sm?-.1:-.3,-.02);mk(.06,.12,.07,0x4e3420,0,0,.08);if(id==='crossbow')mk(.5,.05,.05,0x4e3420,0,-.6,-.02)}
   }else if(d.type==='tool'){
     o.heldMode=1;
-    mk(.045,.7,.045,0x7b5733,0,-.22,0);mk(.26,.12,.07,0x8a8d8f,0,-.55,0);
+    if(id==='katana'){const k=window.__katana();k.rotation.z=Math.PI;k.position.y=-.2;h.add(k);return}
+   mk(.045,.7,.045,0x7b5733,0,-.22,0);mk(.26,.12,.07,0x8a8d8f,0,-.55,0);
   }
 }
 
@@ -4940,6 +4970,165 @@ document.querySelector('#mapOut').onclick=()=>zoom=Math.max(1,zoom/2);
 addEventListener('keydown',e=>{if(e.code==='KeyM'){screen.classList.contains('hidden')?open():close()}else if(e.key==='Escape')close()});
 }
 
+// ===== 5 новых стволов: модели, оптика, гранаты =====
+{const arms=window.__arms,place=window.__place,V3=(x,y,z)=>new THREE.Vector3(x,y,z),G=(g,l,r,c,z,y=0,m=.7)=>hC(g,r,r,l,c,0,y,z,Math.PI/2,0,0,.4,m),B=(g,w,h,d,c,y,z,rx=0)=>hB(g,w,h,d,c,0,y,z,rx,0,0,.6,.3);
+const hold=(id,pos,front)=>{place(id,...pos);const[x,y,z]=pos;arms(id,[[heldGroups[id],V3(.01,-.1,.14),[.55,-.75,-.2]],...(front?[[heldGroups[id],V3(-.02,-.07,front),[-.45,-.8,-.25]]]:[])])};
+mkHeld('sniper',g=>{B(g,.06,.09,.5,0x4a5a3a,-.01,0);B(g,.055,.12,.28,0x4a5a3a,-.04,.33,.15);B(g,.04,.11,.06,DARK,-.09,.11,.3);G(g,.75,.016,GUN,-.6,.02);G(g,.1,.026,DARK,-1,.02);G(g,.34,.032,DARK,-.04,.11);G(g,.07,.044,DARK,-.23,.11);B(g,.02,.05,.03,DARK,.07,0)},true,[0,.02,-1.05]);
+hold('sniper',[.16,-.2,-.55],-.3);
+mkHeld('pump',g=>{B(g,.065,.1,.3,GUN,0,0);G(g,.6,.022,GUN,-.43,.025);G(g,.5,.019,DARK,-.38,-.022);G(g,.2,.035,WOOD,-.38,-.022,0);B(g,.055,.11,.3,WOOD,-.045,.29,.18);B(g,.04,.11,.06,DWOOD,-.09,.1,.3)},true,[0,.025,-.75]);
+hold('pump',[.17,-.2,-.55],-.36);
+mkHeld('lmg',g=>{B(g,.09,.12,.46,GUN,0,0);G(g,.55,.022,DARK,-.5,.02);G(g,.3,.038,GUN,-.36,.02);B(g,.13,.14,.16,0x4a5a3a,-.12,-.05);B(g,.06,.11,.26,DARK,-.02,.34);B(g,.04,.11,.06,DWOOD,-.1,.13,.3);B(g,.02,.04,.2,DARK,.1,-.02);for(const x of[-.04,.04])hC(g,.008,.008,.24,DARK,x,-.1,-.65,.3,0,x*6)},true,[0,.02,-.8]);
+hold('lmg',[.18,-.23,-.58],-.3);
+// ---- Катана: новая модель ----
+{const tex=(w,h,draw)=>{const c=document.createElement('canvas');c.width=w;c.height=h;draw(c.getContext('2d'),w,h);const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=4;return t};
+const scratch=tex(128,256,(x,w,h)=>{x.fillStyle='#e6e6e6';x.fillRect(0,0,w,h);for(let i=0;i<260;i++){x.fillStyle=Math.random()<.5?'rgba(255,255,255,.5)':'rgba(70,75,85,.18)';x.fillRect(Math.random()*w,Math.random()*h,1,4+Math.random()*30)}});
+// рукоять: кожа ската и ромбовидная обмотка
+const wrap=tex(128,256,(x,w,h)=>{x.fillStyle='#17181c';x.fillRect(0,0,w,h);x.strokeStyle='#34363d';x.lineWidth=2;
+ for(let y=-w;y<h+w;y+=9){x.beginPath();x.moveTo(0,y);x.lineTo(w,y+40);x.moveTo(w,y);x.lineTo(0,y+40);x.stroke()}
+ for(let j=0;j<6;j++)for(const cx of[0,w/2,w]){const cy=22+j*42;x.save();x.beginPath();x.moveTo(cx,cy-17);x.lineTo(cx+15,cy);x.lineTo(cx,cy+17);x.lineTo(cx-15,cy);x.closePath();x.fillStyle='#d9cfb4';x.fill();x.clip();
+  x.fillStyle='#8f8569';for(let i=0;i<45;i++)x.fillRect(cx-15+Math.random()*30,cy-17+Math.random()*34,2,2);x.restore()}});
+const S=o=>new THREE.MeshStandardMaterial(o);
+const M={hamon:S({color:0xffffff,map:scratch,roughness:.42,metalness:.8}),ji:S({color:0x99a3b0,map:scratch,roughness:.22,metalness:.95}),
+ spine:S({color:0xccd3da,map:scratch,roughness:.2,metalness:.95}),gold:S({color:0xc79a3c,roughness:.32,metalness:.9}),
+ iron:S({color:0x25262b,roughness:.45,metalness:.75}),grip:S({map:wrap,bumpMap:wrap,bumpScale:.6,roughness:.8})};
+import('https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/environments/RoomEnvironment.js').then(mod=>{
+ const env=new THREE.PMREMGenerator(renderer).fromScene(new mod.RoomEnvironment(),.04).texture;
+ for(const k in M){M[k].envMap=env;M[k].needsUpdate=true}}).catch(()=>{});
+const P={};
+const put=(k,ge,x=0,y=0,z=0,rx=0,sx=1,sz=1)=>{const t=ge.index?ge.toNonIndexed():ge;t.rotateX(rx);t.scale(sx,1,sz);t.translate(x,y,z);(P[k]=P[k]||[]).push(t)};
+// клинок: изгиб, грани, волнистый хамон, остриё
+{const N=36,y0=-.045,len=.945,sec=[];
+ for(let i=0;i<=N;i++){const s=i/N,y=y0+len*s,w=.054-.014*s,th=.015-.005*s,u=Math.max(0,(s-.9)/.1),k=Math.sqrt(Math.max(0,1-u*u));
+  const bend=.125*s*s,xe=-w/2,xs=w*.14,xh=xe+w*(.24+.055*Math.sin(y*75)+.03*Math.sin(y*173)),zs=th/2;
+  sec.push([[xe,0],[xh,zs*(xh-xe)/(xs-xe)],[xs,zs],[w/2,zs*.7],[w/2+.003,0]].map(([px,pz])=>[bend+w/2-(w/2-px)*k,y,pz*k]))}
+ const names=['hamon','ji','spine','spine'];
+ for(let j=0;j<4;j++){const pos=[],uv=[];
+  for(const side of[1,-1])for(let i=0;i<N;i++){const q=[[i,j],[i,j+1],[i+1,j+1],[i+1,j]].map(([a,b])=>({p:[sec[a][b][0],sec[a][b][1],sec[a][b][2]*side],t:[b/4,a/N]}));
+   for(const n of side>0?[0,1,2,0,2,3]:[0,2,1,0,3,2]){pos.push(...q[n].p);uv.push(...q[n].t)}}
+  const ge=new THREE.BufferGeometry();ge.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));ge.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));ge.computeVertexNormals();put(names[j],ge)}}
+// хабаки (латунная муфта у основания клинка)
+put('gold',new THREE.CylinderGeometry(.031,.034,.042,8),0,-.033,0,0,1,.38);
+// цуба с прорезным узором и ободом
+{const sh=new THREE.Shape();sh.absarc(0,0,.066,0,Math.PI*2);
+ for(let i=0;i<4;i++){const a=i*Math.PI/2+Math.PI/4,h=new THREE.Path();h.absellipse(Math.cos(a)*.043,Math.sin(a)*.043,.009,.017,0,Math.PI*2,true,a);sh.holes.push(h)}
+ const ge=new THREE.ExtrudeGeometry(sh,{depth:.01,bevelThickness:.003,bevelSize:.003,bevelSegments:1,curveSegments:10});ge.translate(0,0,-.005);put('iron',ge,0,-.062,0,Math.PI/2);
+ put('gold',new THREE.TorusGeometry(.069,.005,6,28),0,-.062,0,Math.PI/2);
+ for(let i=0;i<4;i++){const a=i*Math.PI/2;for(const y of[-.053,-.071])put('gold',new THREE.OctahedronGeometry(.006),Math.cos(a)*.047,y,Math.sin(a)*.047)}}
+// рукоять, кольца, навершие, менуки
+put('grip',new THREE.CylinderGeometry(.029,.027,.25,16,1,true),0,-.2,0,0,1,.76);
+put('gold',new THREE.CylinderGeometry(.032,.032,.016,16),0,-.076,0,0,1,.78);
+{const pr=[[0,-.352],[.02,-.35],[.029,-.34],[.03,-.323],[.027,-.318]].map(p=>new THREE.Vector2(...p));put('iron',new THREE.LatheGeometry(pr,16),0,0,0,0,1,.78)}
+put('gold',new THREE.TorusGeometry(.029,.003,5,18),0,-.322,0,Math.PI/2,1,.78);
+for(const[y,z]of[[-.17,.021],[-.23,-.021]])put('gold',new THREE.SphereGeometry(.009,8,6).scale(.8,2,.45),0,y,z);
+const G={};for(const k in P)G[k]=mergeGeometries(P[k],false);
+window.__katana=()=>{const m=new THREE.Group();for(const k in G){const o=new THREE.Mesh(G[k],M[k]);o.castShadow=true;m.add(o)}return m}}
+mkHeld('katana',g=>{const m=window.__katana();m.rotation.z=-.22;g.add(m)});
+place('katana',.36,-.3,-.72);arms('katana',[[heldGroups.katana.children[0],V3(0,-.14,.02),[.6,-.8,-.2]],[heldGroups.katana.children[0],V3(0,-.27,.02),[0,-.95,-.2]]]);
+mkHeld('grenade',g=>{const o=new THREE.Mesh(new THREE.SphereGeometry(.065,12,10),hmat(0x4f6138,.7,.3));o.scale.y=1.2;g.add(o);hC(g,.025,.03,.045,IRON,0,.095,0);hB(g,.018,.11,.02,IRON,.05,.06,0,0,0,.5)},true,[0,0,0]);
+hold('grenade',[.24,-.22,-.55],0)}
+// ---- Новые модели: пистолет, пулемёт, снайперка, граната ----
+{const PI=Math.PI,H=PI/2;
+const wear=(base,hi)=>{const c=document.createElement('canvas');c.width=c.height=128;const x=c.getContext('2d');x.fillStyle=base;x.fillRect(0,0,128,128);
+ for(let i=0;i<420;i++){x.fillStyle=Math.random()<.35?hi:'rgba(0,0,0,.14)';x.fillRect(Math.random()*128,Math.random()*128,1+Math.random()*(i%9?2:14),1)}
+ const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;t.wrapS=t.wrapT=THREE.RepeatWrapping;t.repeat.set(5,5);return t};
+const S=(base,hi,r,m)=>new THREE.MeshStandardMaterial({map:wear(base,hi),roughness:r,metalness:m});
+const M={blued:S('#343a43','rgba(180,190,205,.35)',.34,.8),steel:S('#99a1aa','rgba(255,255,255,.4)',.28,.9),poly:S('#232427','rgba(120,120,120,.2)',.75,.1),
+ wood:S('#7a4a2a','rgba(220,160,100,.3)',.6,0),olive:S('#515c37','rgba(170,170,140,.3)',.65,.2),brass:S('#c9a248','rgba(255,240,190,.4)',.3,.9),
+ glass:new THREE.MeshStandardMaterial({color:0x2a6f9e,roughness:.05,metalness:1})};
+import('https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/environments/RoomEnvironment.js').then(mod=>{
+ const env=new THREE.PMREMGenerator(renderer).fromScene(new mod.RoomEnvironment(),.04).texture;
+ for(const k in M){M[k].envMap=env;M[k].needsUpdate=true}}).catch(()=>{});
+let P;
+const put=(k,ge,x=0,y=0,z=0,rx=0,ry=0,rz=0)=>{const t=ge.index?ge.toNonIndexed():ge;t.rotateX(rx);t.rotateY(ry);t.rotateZ(rz);t.translate(x,y,z);(P[k]=P[k]||[]).push(t)};
+// профиль сбоку [z,y] со скошенными гранями, w — толщина
+const prof=(pts,w,bv)=>{const s=new THREE.Shape(pts.map(p=>new THREE.Vector2(...p)));const d=w-2*bv;
+ const ge=new THREE.ExtrudeGeometry(s,{depth:d,bevelThickness:bv,bevelSize:bv,bevelOffset:-bv,bevelSegments:1});ge.translate(0,0,-d/2);ge.rotateY(-H);return ge};
+const ext=(k,pts,w,bv=.008,x=0)=>put(k,prof(pts,w,bv),x);
+const bx=(k,w,h,d,x,y,z,rx=0)=>put(k,prof([[-d/2,-h/2],[d/2,-h/2],[d/2,h/2],[-d/2,h/2]],w,Math.min(w,h,d)*.22),x,y,z,rx);
+const cy=(k,r,len,x,y,z,sg=12,r2=r)=>put(k,new THREE.CylinderGeometry(r,r2,len,sg),x,y,z,H); // вдоль ствола
+const rod=(k,r,a,b)=>{const A=new THREE.Vector3(...a),d=new THREE.Vector3(...b).sub(A),ge=new THREE.CylinderGeometry(r,r,d.length(),7);
+ ge.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0,1,0),d.clone().normalize()));A.addScaledVector(d,.5);put(k,ge,A.x,A.y,A.z)};
+const lathe=(k,pr,y,z,sg=14)=>put(k,new THREE.LatheGeometry(pr.map(p=>new THREE.Vector2(...p)),sg),0,y,z,-H); // [радиус, вперёд]
+const tor=(k,R,r,x,y,z,ry=0,arc=PI*2,rz=0)=>{const ge=new THREE.TorusGeometry(R,r,6,18,arc);ge.rotateZ(rz);put(k,ge,x,y,z,0,ry)};
+const B={};
+B.pistol=()=>{
+ ext('blued',[[.065,.046],[.065,.082],[.05,.096],[-.33,.096],[-.35,.08],[-.35,.046]],.054);
+ ext('steel',[[.05,.046],[-.34,.046],[-.34,.014],[-.3,.004],[-.1,.004],[-.09,-.03],[.035,-.03],[.075,.03]],.05,.006);
+ ext('poly',[[-.04,-.02],[.04,-.02],[.082,-.175],[.0,-.19]],.054,.012);
+ for(let i=0;i<6;i++){bx('poly',.058,.003,.05,0,-.065-i*.018,.022+i*.0038,.22);for(const s of[-1,1])bx('poly',.004,.036,.006,s*.028,.072,-.005+i*.012,.25)}
+ ext('steel',[[.0,-.188],[.084,-.172],[.088,-.19],[.004,-.206]],.058,.005);
+ bx('poly',.004,.022,.075,.027,.076,-.13);cy('steel',.015,.04,0,.07,-.36);cy('poly',.008,.006,0,.07,-.382);
+ tor('steel',.034,.005,0,-.022,-.064,H,PI,PI);bx('steel',.01,.034,.009,0,-.025,-.06,-.3);
+ ext('blued',[[.062,.06],[.09,.085],[.1,.108],[.085,.11],[.06,.085]],.016,.003);
+ bx('steel',.008,.018,.014,0,.103,-.325);for(const s of[-1,1])bx('blued',.008,.018,.02,s*.012,.103,.035);
+ bx('steel',.006,.012,.04,-.028,.035,-.05)};
+B.lmg=()=>{
+ ext('blued',[[-.22,-.045],[.19,-.045],[.21,.045],[-.22,.05]],.095,.012);
+ ext('steel',[[-.14,.05],[.14,.048],[.11,.085],[-.12,.088]],.08);
+ cy('blued',.02,.54,0,.02,-.48);for(let i=0;i<11;i++)cy('steel',.034,.011,0,.02,-.27-i*.025,14);
+ lathe('blued',[[.02,0],[.032,.01],[.024,.025],[.032,.04],[.024,.055],[.032,.075],[.016,.08]],.02,-.74);
+ ext('poly',[[-.4,-.052],[-.23,-.052],[-.2,0],[-.4,0]],.075,.015);
+ bx('steel',.014,.06,.014,0,.065,-.68);for(const z of[-.3,-.16])rod('steel',.007,[0,.03,z],[0,.125,z]);rod('poly',.016,[0,.125,-.31],[0,.125,-.15]);
+ bx('olive',.11,.13,.15,-.075,-.13,-.06);bx('blued',.115,.02,.155,-.075,-.062,-.06);
+ for(let i=0;i<9;i++){const a=i/8*H,x=-.11+Math.sin(a)*.055,y=-.055+(1-Math.cos(a))*.09;cy('brass',.009,.055,x,y,-.06,8);cy('steel',.001,.022,x,y,-.098,8,.009)}
+ for(const s of[-1,1]){rod('steel',.008,[s*.025,0,-.58],[s*.07,-.16,-.5]);bx('poly',.028,.012,.04,s*.07,-.165,-.5)}
+ ext('wood',[[.07,-.04],[.14,-.04],[.19,-.17],[.11,-.18]],.05,.012);
+ ext('wood',[[.2,.035],[.3,.015],[.48,.035],[.5,-.14],[.44,-.14],[.32,-.06],[.2,-.045]],.06,.016);
+ bx('poly',.064,.185,.025,0,-.052,.505,-.1);tor('blued',.036,.005,0,-.048,.035,H,PI,PI)};
+B.sniper=()=>{
+ ext('olive',[[-.42,-.02],[-.4,.012],[.2,.012],[.3,-.01],[.34,.035],[.52,.035],[.52,-.14],[.45,-.145],[.3,-.07],[.19,-.07],[.17,-.16],[.09,-.155],[.07,-.06],[-.38,-.052]],.066,.018);
+ bx('poly',.07,.19,.025,0,-.052,.53);ext('poly',[[.3,.035],[.47,.035],[.46,.066],[.32,.066]],.056,.012);
+ cy('blued',.027,.34,0,.025,-.02,14);cy('steel',.018,.62,0,.022,-.5,14,.022);for(const x of[-1,1])bx('poly',.004,.008,.4,x*.019,.022,-.45);
+ lathe('blued',[[.018,0],[.032,.008],[.032,.028],[.02,.032],[.02,.044],[.032,.048],[.032,.068],[.02,.072],[.02,.084],[.032,.088],[.032,.108],[.012,.11]],.022,-.8);
+ rod('steel',.007,[.02,.03,.08],[.078,-.005,.1]);put('poly',new THREE.SphereGeometry(.018,10,7),.084,-.01,.102);
+ cy('blued',.026,.28,0,.115,-.04,16);lathe('blued',[[.026,0],[.046,.05],[.046,.12],[.04,.12]],.115,-.17,18);lathe('blued',[[.038,0],[.038,.055],[.026,.085]],.115,.19,18);
+ put('glass',new THREE.CircleGeometry(.041,18),0,.115,-.284,0,PI);put('glass',new THREE.CircleGeometry(.033,18),0,.115,.186);
+ put('poly',new THREE.CylinderGeometry(.018,.018,.04,12),0,.152,-.05);put('poly',new THREE.CylinderGeometry(.018,.018,.04,12),.038,.115,-.05,0,0,H);
+ for(const z of[-.13,.06]){bx('steel',.03,.055,.022,0,.07,z);tor('steel',.027,.006,0,.115,z)}
+ ext('blued',[[-.1,-.04],[-.01,-.045],[-.005,-.125],[-.09,-.12]],.042,.006);tor('blued',.036,.005,0,-.058,.042,H,PI,PI);bx('steel',.008,.03,.008,0,-.064,.045,-.3);
+ for(const s of[-1,1]){rod('blued',.007,[s*.025,-.04,-.38],[s*.035,-.075,-.62]);bx('poly',.02,.02,.03,s*.035,-.076,-.63)}};
+B.grenade=()=>{
+ let ge=new THREE.SphereGeometry(.065,24,15);const p=ge.attributes.position,u=ge.attributes.uv;
+ for(let i=0;i<p.count;i++){const a=Math.round(u.getX(i)*24),b=Math.round((1-u.getY(i))*15),k=(a%3==0||b%3==0)?.88:1;p.setXYZ(i,p.getX(i)*k,p.getY(i)*k*1.22,p.getZ(i)*k)}
+ ge=ge.toNonIndexed();ge.computeVertexNormals();put('olive',ge);
+ put('steel',new THREE.CylinderGeometry(.029,.033,.022,14),0,.082,0);put('blued',new THREE.CylinderGeometry(.018,.022,.035,12),0,.108,0);put('brass',new THREE.CylinderGeometry(.031,.031,.006,14),0,.073,0);
+ const lv=prof([[-.02,.127],[.035,.127],[.082,.06],[.086,-.045],[.076,-.045],[.07,.055],[.028,.112],[-.02,.112]],.026,.003);lv.rotateY(H);put('steel',lv);
+ rod('brass',.004,[-.028,.105,0],[.018,.105,0]);tor('brass',.028,.004,-.052,.095,0)};
+const G={};for(const id in B){P={};B[id]();G[id]=Object.entries(P).map(([k,a])=>[mergeGeometries(a,false),M[k]])}
+window.__gun=id=>{const g=new THREE.Group();for(const[ge,m]of G[id]){const o=new THREE.Mesh(ge,m);o.castShadow=true;g.add(o)}return g};
+// вид от других игроков
+window.__remoteGun=id=>{const w=window.__gun(id);if(id==='grenade')w.position.y=-.1;else{w.rotation.x=-H;w.position.set(0,...(id==='pistol'?[-.032,-.11]:[-.11,-.09]))}return w};
+// в руках: убираем старые детали, руки (BufferGeometry) остаются
+const MZ={pistol:[0,.07,-.4],lmg:[0,.02,-.84],sniper:[0,.022,-.93]};
+for(const id in B){const g=heldGroups[id];for(const o of[...g.children])if(o.geometry&&o.geometry.type!=='BufferGeometry')g.remove(o);
+ g.add(window.__gun(id));if(MZ[id])g.userData.muzzle.set(...MZ[id])}}
+
+var NADES=[],scoped=false,lmgAt=0,baseFov=0;
+function throwNade(){const m=window.__gun('grenade');m.scale.setScalar(1.35);camera.getWorldDirection(_d);m.position.copy(camera.position).addScaledVector(_d,.5);scene.add(m);
+ NADES.push({m,t:3,v:_d.clone().multiplyScalar(17).add(new THREE.Vector3(0,3.5,0))})}
+function boomNade(p){explode(p.x,p.y,p.z);if(window.MP)window.MP.netSnd('big');
+ const dm=(x,y,z)=>Math.round(100*(1-Math.hypot(x-p.x,y-p.y,z-p.z)/6));let d;
+ for(const a of animals)if(!a.dead&&(d=dm(a.x,a.y+a.s.h*.5,a.z))>0)hurtAnimal(a,d,a.x,a.y+a.s.h*.6,a.z);
+ for(const b of barrels)if(!b.dead&&(d=dm(b.x,b.y+.6,b.z))>0)hitBarrel(b,d);
+ if(window.MP){const o=window.MP.peers();for(const id in o){const q=o[id];if(q.active===false||q.hp<=0)continue;if((d=dm(q.g.position.x,q.g.position.y+1,q.g.position.z))>0)window.MP.damage(id,d)}}
+ const c=camera.position;if((d=dm(c.x,c.y-.6,c.z))>0)hurtPlayer(d)}
+const scopeEl=document.createElement('div');scopeEl.style.cssText='position:fixed;inset:0;display:none;pointer-events:none;z-index:3;background:linear-gradient(#000,#000) center/1px 100% no-repeat,linear-gradient(#000,#000) center/100% 1px no-repeat,radial-gradient(circle at center,transparent 36vmin,#000 36.5vmin)';document.body.appendChild(scopeEl);
+const scopeBtn=document.createElement('button');scopeBtn.textContent='🔭';scopeBtn.style.cssText='position:fixed;right:16px;top:42%;width:58px;height:58px;border-radius:50%;font-size:26px;background:#26382acc;border:1px solid #a5b493;display:none;z-index:4;touch-action:none';document.body.appendChild(scopeBtn);
+function setScope(on){if(on===scoped)return;scoped=on;if(on){baseFov=camera.fov;camera.fov=20}else camera.fov=baseFov;camera.updateProjectionMatrix();scopeEl.style.display=on?'block':'none'}
+const holds=id=>started&&slots[selected]&&slots[selected].id===id;
+scopeBtn.addEventListener('pointerdown',e=>{e.preventDefault();e.stopPropagation();setScope(!scoped)});
+addEventListener('keydown',e=>{if(e.code==='KeyV'&&holds('sniper'))setScope(!scoped)});
+addEventListener('mousedown',e=>{if(e.button===2&&holds('sniper'))setScope(!scoped)});
+function updNew(dt){
+ const sn=holds('sniper');scopeBtn.style.display=sn?'block':'none';if(!sn)setScope(false);if(scoped&&activeHeld)activeHeld.visible=false;else if(sn&&activeHeld)activeHeld.visible=true;
+ if(performance.now()-lmgAt>250)itemDefs.lmg.spread=Math.max(.012,itemDefs.lmg.spread-dt*.1);
+ if(keys.e&&holds('lmg'))useItem();
+ if(activeHeld&&activeHeld===heldGroups.grenade&&!slots[selected])selectSlot(selected,true);
+ for(let i=NADES.length-1;i>=0;i--){const n=NADES[i],p=n.m.position;n.t-=dt;n.v.y-=14*dt;
+  const x=p.x,z=p.z;p.addScaledVector(n.v,dt);const h=terrainHeight(p.x,p.z)+.09;
+  if(p.y<h){p.y=h;n.v.y=Math.abs(n.v.y)*.35;n.v.x*=.7;n.v.z*=.7}
+  else if(projHit(p.x,p.y,p.z)){p.x=x;p.z=z;n.v.x*=-.35;n.v.z*=-.35}
+  if(n.t<=0){scene.remove(n.m);NADES.splice(i,1);boomNade(p)}}}
 window.__gameOk=true;
 </script>
 </div>
