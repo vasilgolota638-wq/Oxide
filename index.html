@@ -1520,6 +1520,7 @@ function shoot(def){
  if(hitCooldown>0)return;
  const wid=Object.keys(itemDefs).find(k=>itemDefs[k]===def);
  if(countItem(def.ammo)<1){toast('Нет боеприпасов: '+itemDefs[def.ammo].name);sfx('dry');return}
+  if(window.magShot&&!window.magShot(wid,def))return;
  const emptied=takeItem(def.ammo,1);hitCooldown=def.cd;swingElapsed=0;kick(def);
  camera.updateMatrixWorld();camera.getWorldDirection(_d);
  _o.set(scoped?0:.28,scoped?0:-.17,-.8).applyMatrix4(camera.matrixWorld);
@@ -1538,7 +1539,7 @@ function shoot(def){
 }
 function updHotLabels(){document.querySelectorAll('#bottom .hot').forEach((el,i)=>{const it=slots[i],sm=el.querySelector('small');if(sm&&it)sm.textContent=it.count>1?it.count:''})}
 function updAmmo(){const it=slots[selected],d=it&&itemDefs[it.id];
- if(d&&d.type==='ranged'){ammoHudEl.style.display='block';ammoHudEl.textContent=itemDefs[d.ammo].icon+' '+itemDefs[d.ammo].name+': '+countItem(d.ammo)}else ammoHudEl.style.display='none'}
+ if(d&&d.type==='ranged'){ammoHudEl.style.display='block';ammoHudEl.textContent=itemDefs[d.ammo].icon+' '+itemDefs[d.ammo].name+': '+(window.magText?window.magText(d):countItem(d.ammo))}else ammoHudEl.style.display='none'}
 
 // ---------- инвентарь: вспомогательные функции ----------
 function countItem(id){let n=0;for(const s of slots)if(s&&s.id===id)n+=s.count;return n}
@@ -1789,7 +1790,7 @@ function frameTick(dt){
  hudT-=dt;if(hudT<=0){hudT=.2;updHud()}
 }
 
-function updateCamera(){camera.position.set(player.x,bGroundSmooth(player.x,player.z)+1.72+Math.sin(performance.now()*.004)*.025,player.z);camera.rotation.order='YXZ';camera.rotation.y=player.yaw;camera.rotation.x=player.pitch;}
+function updateCamera(){camera.position.set(player.x,bGroundSmooth(player.x,player.z)+1.72+(window.moveY||0)+Math.sin(performance.now()*.004)*.025,player.z);camera.rotation.order='YXZ';camera.rotation.y=player.yaw;camera.rotation.x=player.pitch;}
 // Проверка столкновений по горизонтали: деревья и валуны становятся твёрдыми препятствиями.
 function canStandAt(x,z){
  if(x*x+z*z>(ISLAND_RADIUS-2)*(ISLAND_RADIUS-2))return false;
@@ -2013,7 +2014,7 @@ const layoutStoreKey='old_oxide_button_layout_landscape_v13';
 function layoutElements(){
   // Быстрые слоты не передаются редактору раскладки: они всегда закреплены
   // по центру нижнего края и не могут быть сдвинуты старыми координатами.
-  return [...document.querySelectorAll('.topbar .stat,#menuBtn,#hint,#joy,#runBtn,#actions .action,#bottom .hot,#aimBtn')];
+  return [...document.querySelectorAll('.topbar .stat,#menuBtn,#hint,#joy,#runBtn,#actions .action,#bottom .hot,#aimBtn,.mvb')];
 }
 function prepareLayoutElements(){
   const hud=document.querySelector('#hud');
@@ -2054,6 +2055,9 @@ function prepareLayoutElements(){
      else if(id==='runBtn')set(58,H-(document.querySelector('#joy').offsetHeight||136)-r.height-28);
      else if(id==='useBtn')set(W-112,H-112,88,88);
      else if(id==='aimBtn')set(W-100,H-190,64,64);
+     else if(id==='jumpBtn')set(W-184,H-130,60,60);
+     else if(id==='crouchBtn')set(W-184,H-204,60,60);
+     else if(id==='reloadBtn')set(W-262,H-130,60,60);
      else if(id==='invBtn')set(Math.min(W/2+156,W-220),H-62,100,50);
      else if(id==='menuBtn')set(10,8);
      else if(id==='hint')set((W-r.width)/2,52);
@@ -3130,6 +3134,7 @@ setInterval(()=>{const t=Date.now();
 const RESEARCH={sniper:220,pump:90,lmg:250,grenade:150,larmor:50,iarmor:200,bullet:40,bolt:25,crossbow:60,revolver:80,hrifle:125,smg:150,rocket:100,rlauncher:200,rifle:250,c4:250};
 const RKEY='old_oxide_research_v1',WKEY='old_oxide_bench_v1';
 const known=new Set();try{for(const id of JSON.parse(localStorage.getItem(RKEY)||'[]'))known.add(id)}catch(e){}
+const REQ={crossbow:'bolt',revolver:'bullet',smg:'revolver',rifle:'smg',lmg:'rifle',pump:'revolver',hrifle:'pump',sniper:'hrifle',iarmor:'larmor',grenade:'bullet',rocket:'grenade',rlauncher:'rocket',c4:'rlauncher'};
 const isLocked=id=>id in RESEARCH&&!known.has(id);
 const benches=[];
 function mkBench(){const g=new THREE.Group();
@@ -3148,10 +3153,12 @@ function placeBench(){
  takeItem('workbench',1);addBench(x,y,z,player.yaw);saveBenches();renderHotbar();selectSlot(selected,true);sfx('craft');oxNote('🛠 Верстак поставлен. Подойди и жми СОБРАТЬ',2600)}
 function benchPanel(b){
  useHeld=false;const have=countItem('scrap');
- const rows=Object.entries(RESEARCH).filter(([id])=>itemDefs[id]).sort((a,c)=>a[1]-c[1]).map(([id,cost])=>`<div class="recipe"><span>${itemDefs[id].icon} <b>${itemDefs[id].name}</b></span>${known.has(id)?'<span style="color:#b9e29a">✅ изучено</span>':`<button data-r="${id}" style="opacity:${have>=cost?1:.5}">ИЗУЧИТЬ · ⚙️ ${cost}</button>`}</div>`).join('');
+ let rows='';const node=(id,depth)=>{const cost=RESEARCH[id],need=REQ[id];if(itemDefs[id])rows+=`<div class="recipe" style="margin-left:${depth*16}px"><span>${depth?'└ ':''}${itemDefs[id].icon} <b>${itemDefs[id].name}</b></span>${known.has(id)?'<span style="color:#b9e29a">✅ изучено</span>':need&&!known.has(need)?`<span style="opacity:.6">🔒 сначала: ${itemDefs[need].name}</span>`:`<button data-r="${id}" style="opacity:${have>=cost?1:.5}">ИЗУЧИТЬ · ⚙️ ${cost}</button>`}</div>`;for(const k in REQ)if(REQ[k]===id)node(k,depth+1)};
+  for(const id in RESEARCH)if(!REQ[id])node(id,0);
  makePanel('ВЕРСТАК',`<p class="muted">Скрап у тебя: <b>${have}</b>. Изученное можно создавать в крафте.</p>${rows}<div class="recipe"><span>Переставить верстак</span><button id="benchTake">ЗАБРАТЬ</button></div>`);
  document.querySelectorAll('#panelContent [data-r]').forEach(el=>el.onclick=()=>{const id=el.dataset.r,cost=RESEARCH[id];
-  if(countItem('scrap')<cost){oxNote('Не хватает скрапа: '+countItem('scrap')+' / '+cost);return}
+  if(REQ[id]&&!known.has(REQ[id]))return;
+   if(countItem('scrap')<cost){oxNote('Не хватает скрапа: '+countItem('scrap')+' / '+cost);return}
   takeItem('scrap',cost);known.add(id);try{localStorage.setItem(RKEY,JSON.stringify([...known]))}catch(e){}
   renderHotbar();selectSlot(selected,true);sfx('craft');oxNote('🔬 Изучено: '+itemDefs[id].name);benchPanel(b)});
  document.querySelector('#benchTake').onclick=()=>{if(!fitsInventory({workbench:1})){oxNote('Рюкзак полон');return}
@@ -3773,7 +3780,7 @@ function animate(){requestAnimationFrame(animate);
  hitCooldown=Math.max(0,hitCooldown-dt);swingElapsed=Math.min(swingDuration,swingElapsed+dt);
  // Замах: топор поднимается, резко рубит вниз и возвращается в исходное положение.
  animHeld();
- if(started){let f=(keys.w||keys.arrowup||keys.forward?1:0)-(keys.s||keys.arrowdown||keys.back?1:0);let side=(keys.d||keys.arrowright||keys.right?1:0)-(keys.a||keys.arrowleft||keys.left?1:0);const len=Math.hypot(f,side)||1;f/=len;side/=len;const dx=(-Math.sin(player.yaw)*f+Math.cos(player.yaw)*side)*player.speed*(keys.sprint?1.4:1)*dt;const dz=(-Math.cos(player.yaw)*f-Math.sin(player.yaw)*side)*player.speed*(keys.sprint?1.4:1)*dt;
+ if(started){let f=(keys.w||keys.arrowup||keys.forward?1:0)-(keys.s||keys.arrowdown||keys.back?1:0);let side=(keys.d||keys.arrowright||keys.right?1:0)-(keys.a||keys.arrowleft||keys.left?1:0);const len=Math.hypot(f,side)||1;f/=len;side/=len;const dx=(-Math.sin(player.yaw)*f+Math.cos(player.yaw)*side)*player.speed*(window.crouching?.5:keys.sprint?1.4:1)*dt;const dz=(-Math.cos(player.yaw)*f-Math.sin(player.yaw)*side)*player.speed*(window.crouching?.5:keys.sprint?1.4:1)*dt;
  // Раздельная проверка осей позволяет скользить вдоль деревьев и камней.
  const okP=(x,z)=>window.__ooNoclip?(x*x+z*z<=(ISLAND_RADIUS-2)*(ISLAND_RADIUS-2)):canStandAt(x,z);
  // Мелкие шаги (<=0.1 м): на любой скорости и при лагах игрок не перепрыгивает тонкую стену.
@@ -5153,6 +5160,7 @@ scopeBtn.addEventListener('pointerdown',e=>{e.preventDefault();e.stopPropagation
 addEventListener('keydown',e=>{if(e.code==='KeyV'&&canAim())setScope(!scoped)});
 addEventListener('mousedown',e=>{if(e.button===2&&canAim())setScope(!scoped)});
 function updNew(dt){
+ updMove(dt);
  const can=canAim();scopeBtn.classList.toggle('on',can);if(scoped&&(!can||slots[selected].id!==aimItem))setScope(false);
  for(const k in heldGroups){const g=heldGroups[k],u=g.userData;if(!u.ranged||!u.rp)continue;
   if(!u.hip){u.hip=u.rp.clone();u.hipR=u.rr.clone()}
@@ -5167,6 +5175,24 @@ function updNew(dt){
   if(p.y<h){p.y=h;n.v.y=Math.abs(n.v.y)*.35;n.v.x*=.7;n.v.z*=.7}
   else if(projHit(p.x,p.y,p.z)){p.x=x;p.z=z;n.v.x*=-.35;n.v.z*=-.35}
   if(n.t<=0){scene.remove(n.m);NADES.splice(i,1);boomNade(p)}}}
+// ---- прыжок, присед, перезарядка ----
+var MAG={pistol:[12,1.4],revolver:[6,2.2],smg:[25,1.8],shotgun:[6,2.6],pump:[6,2.8],rifle:[30,2.4],hrifle:[10,2.2],sniper:[5,3],lmg:[100,4.5],rlauncher:[1,3]};
+var mag={},reload=null,jy=0,vy=0,cr=0;
+const heldId=()=>started&&slots[selected]?slots[selected].id:null;
+const inMag=id=>Math.min(mag[id]===undefined?MAG[id][0]:mag[id],countItem(itemDefs[id].ammo));
+window.magText=d=>{const id=slots[selected].id;return MAG[id]?(reload&&reload.id===id?'перезарядка…':inMag(id)+' / '+(countItem(d.ammo)-inMag(id))):countItem(d.ammo)};
+function startReload(){const id=heldId();if(!id||!MAG[id]||reload)return;const have=Math.min(MAG[id][0],countItem(itemDefs[id].ammo));
+ if(have<=inMag(id)){toast(have?'Магазин полон':'Нет боеприпасов');return}reload={id,t:MAG[id][1]};setScope(false);sfx('dry');updAmmo()}
+window.magShot=id=>{if(!MAG[id])return true;if(reload)return false;mag[id]=inMag(id);if(mag[id]<1){startReload();return false}mag[id]--;return true};
+function jump(){if(!started)return;if(window.crouching)setCrouch(false);else if(jy===0)vy=5.2}
+function setCrouch(on){window.crouching=on;crouchBtn.style.background=on?'#8a7a2acc':'#26382acc'}
+const mkBtn=(id,text,fn)=>{const b=document.createElement('button');b.id=id;b.className='mvb';b.textContent=text;b.addEventListener('pointerdown',e=>{e.preventDefault();e.stopPropagation();fn()});document.querySelector('#hud').appendChild(b);return b};
+const jumpBtn=mkBtn('jumpBtn','⤴️',jump),crouchBtn=mkBtn('crouchBtn','🧎',()=>setCrouch(!window.crouching)),reloadBtn=mkBtn('reloadBtn','🔄',startReload);
+const mvCss=document.createElement('style');mvCss.textContent='.mvb{position:fixed;width:60px;height:60px;border-radius:50%;border:2px solid #cfd3c8aa;background:#26382acc;font-size:26px;padding:0;z-index:5;touch-action:none;pointer-events:auto;visibility:hidden}.mvb.on,.mvb.layout-target{visibility:inherit}';document.head.appendChild(mvCss);
+addEventListener('keydown',e=>{if(!started||e.repeat||/INPUT|TEXTAREA/.test(e.target.tagName))return;if(e.code==='Space')jump();if(e.code==='KeyC')setCrouch(!window.crouching);if(e.code==='KeyR')startReload()});
+function updMove(dt){jumpBtn.classList.add('on');crouchBtn.classList.add('on');const id=heldId();reloadBtn.classList.toggle('on',!!(id&&MAG[id]));
+ vy-=16*dt;jy=Math.max(0,jy+vy*dt);if(jy===0)vy=0;cr+=((window.crouching?1:0)-cr)*Math.min(1,dt*10);window.moveY=jy-.65*cr;
+ if(reload){if(reload.id!==id){reload=null;updAmmo()}else if((reload.t-=dt)<=0){mag[id]=Math.min(MAG[id][0],countItem(itemDefs[id].ammo));reload=null;sfx('craft');updAmmo()}}}
 window.__gameOk=true;
 </script>
 </div>
