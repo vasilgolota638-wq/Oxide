@@ -404,9 +404,18 @@ function cityInfluence(x,z){
  const d=Math.max(Math.abs(x-cityCenter.x),Math.abs(z-cityCenter.z)),r=Math.hypot(x,z);
  return (1-smooth01((d-CITY_HALF)/44))*(1-smooth01((r-100)/35));
 }
-const MRT={x:120,z:-5,half:24,y:1.3};
-const mrtInfluence=(x,z)=>1-smooth01((Math.max(Math.abs(x-MRT.x),Math.abs(z-MRT.z))-MRT.half)/16);
-const inMRT=(x,z,m=0)=>Math.abs(x-MRT.x)<MRT.half+m&&Math.abs(z-MRT.z)<MRT.half+m;
+// биомы: снег (север), пустыня (восток), лес (запад); границы кривые
+function biomeW(x,z){
+ const wx=x+18*Math.sin(z*.024)+8*Math.sin(z*.07+x*.02)+4*Math.sin(z*.17),wz=z+15*Math.sin(x*.027+1)+7*Math.sin(x*.066-z*.015)+3*Math.sin(x*.19);
+ // город целиком в лесу: снег далеко на севере, пустыня далеко на востоке
+ const snow=smooth01((-118-wz)/24+.5),sand=(1-snow)*smooth01((wx-105+.35*Math.max(0,wz-70))/24+.5);
+ return{snow,sand};
+}
+const biomeAt=(x,z)=>{const b=biomeW(x,z);return b.snow>=.5?'winter':b.sand>=.5?'desert':'forest'};
+// заправки у дороги: (ax,az) -> (x,z), ось b направлена к дороге
+const GAS=[{x:-180,z:-18,rot:false},{x:5,z:-178,rot:true},{x:180,z:-21,rot:false}],GAS_HALF=14,GAS_Y=1.3;
+const gasInfluence=(x,z)=>Math.max(...GAS.map(g=>1-smooth01((Math.max(Math.abs(x-g.x),Math.abs(z-g.z))-GAS_HALF)/16)));
+const inGas=(x,z,m=0)=>GAS.some(g=>Math.abs(x-g.x)<GAS_HALF+m&&Math.abs(z-g.z)<GAS_HALF+m);
 // ---- дорога: кольцо вокруг острова и четыре выезда из города ----
 const ringR=a=>235+22*Math.sin(3*a)+12*Math.sin(5*a+1),ringP=a=>[Math.cos(a)*ringR(a),Math.sin(a)*ringR(a)];
 const ROADS=[Array.from({length:97},(_,i)=>ringP(i/96*Math.PI*2)),
@@ -427,7 +436,7 @@ function terrainHeight(x,z){
  const core=waves+hill1+hill2+hill3+hill4+hill5+hollow+hollow2;
  const t=Math.max(0,Math.min(1,(r-108*ISLAND_K)/(42*ISLAND_K)));
  const raw=core*(1-t)+(-1.05)*t,k=cityInfluence(x,z);
- const h0=raw*(1-k)+CITY_Y*k,mm=mrtInfluence(x,z),h1=mm>0?h0*(1-mm)+MRT.y*mm:h0;
+ const h0=raw*(1-k)+CITY_Y*k,mm=gasInfluence(x,z),h1=mm>0?h0*(1-mm)+GAS_Y*mm:h0;
  // через озёра дорога идёт по насыпи
  return h1<-.75?h1+(-.75-h1)*(1-smooth01((roadDist(x,z)-6)/10)):h1;
 }
@@ -444,7 +453,7 @@ for(let j=0;j<=rings;j++){
   const beach=Math.max(0,Math.min(1,(r-(BEACH_START-5*ISLAND_K))/(17*ISLAND_K)));
   const g=new THREE.Color(1,1,1);g.lerp(rel(new THREE.Color(0xb0a37f)),beach);
   {const vn=Math.sin(x*.07+z*.09)*1.2+Math.sin(x*.021)*Math.cos(z*.017);g.multiplyScalar(.93+.1*Math.max(0,Math.min(1,vn*.35+.5)))}
-  g.lerp(rel(cityGround),Math.min(1,cityInfluence(x,z)*1.4)*.9);g.lerp(rel(cityGround),Math.min(1,mrtInfluence(x,z)*1.4)*.85);
+  g.lerp(rel(cityGround),Math.min(1,cityInfluence(x,z)*1.4)*.9);g.lerp(rel(cityGround),Math.min(1,gasInfluence(x,z)*1.4)*.85);
   colors.push(g.r,g.g,g.b);
   if(j<rings&&i<segments){const n=j*(segments+1)+i;indices.push(n,n+1,n+segments+1,n+1,n+segments+2,n+segments+1)}
  }
@@ -453,7 +462,8 @@ islandGeo.setAttribute('position',new THREE.Float32BufferAttribute(verts,3));
 islandGeo.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));islandGeo.setAttribute('uv',new THREE.Float32BufferAttribute(uvs,2));islandGeo.setIndex(indices);islandGeo.computeVertexNormals();
 {const P=islandGeo.attributes.position,N=islandGeo.attributes.normal,K=islandGeo.attributes.color,c=new THREE.Color();
  const rl=h=>{const q=new THREE.Color(h);q.r/=GROUND_MEAN.r;q.g/=GROUND_MEAN.g;q.b/=GROUND_MEAN.b;return q},sa=rl(0xb0a37f),ro=rl(0x77766f),dr=rl(0x7a7747),ss=(a,b,v)=>{v=Math.max(0,Math.min(1,(v-a)/(b-a)));return v*v*(3-2*v)};
- for(let i=0;i<P.count;i++){const x=P.getX(i),y=P.getY(i),z=P.getZ(i),town=Math.max(cityInfluence(x,z),mrtInfluence(x,z));if(town>.05)continue;
+ for(let i=0;i<P.count;i++){const x=P.getX(i),y=P.getY(i),z=P.getZ(i),town=Math.max(cityInfluence(x,z),gasInfluence(x,z));{const b=biomeW(x,z),k=1-Math.min(1,town*1.2);c.fromBufferAttribute(K,i);c.lerp(rl(0xe6ecf0),b.snow*.92*k);c.lerp(rl(0xcfae6e),b.sand*.92*k);K.setXYZ(i,c.r,c.g,c.b);if(b.snow+b.sand>.5)continue}
+   if(town>.05)continue;
   const n=Math.sin(x*.13+Math.sin(z*.11)*2)*Math.cos(z*.097+x*.031);c.fromBufferAttribute(K,i);
   c.lerp(dr,ss(.3,.9,n)*.35);c.lerp(sa,(1-ss(-1,-.55,y+n*.2))*.8);c.lerp(ro,Math.max(ss(.035,.11,1-N.getY(i)),ss(4.6,6.5,y+n))*.75);
   c.multiplyScalar(1+n*.08);K.setXYZ(i,c.r,c.g,c.b)}}
@@ -714,11 +724,13 @@ const spruceGeo=(()=>{const H=13,W=H*0.3809,planes=[];
   g.rotateY(k*Math.PI/3);planes.push(g)}
  return mergeGeometries(planes,false);
 })();
+const snowSpruceGeo=spruceGeo.clone(),snowSpruceMats=spruceMats.clone();snowSpruceMats.emissive.set(0xaebfd0);snowSpruceMats.emissiveIntensity=.7;
 function addTree(x,z,s=1,kind='pine'){
  // Все обычные деревья заменены на одну конкретную высокую модель из пользовательского GLB.
- const ry=nr()*6.28,y=terrainHeight(x,z)-.06;
+ const ry=nr()*6.28,y=terrainHeight(x,z)-.06,bio=biomeAt(x,z);
+  if(bio==='desert'&&Math.abs(Math.sin(x*7.7+z*3.1))>.25)return;
  const o={mesh:{position:new V3(x,y,z)},type:'tree',hp:10,alive:true,radius:.85*s,s};
- _reg(_treeInst,spruceGeo,spruceMats,{o,x,y,z,ry,sx:s,sy:s*(.85+.32*Math.abs(Math.sin(x*12.9+z*78.2))),sz:s});
+ _reg(_treeInst,bio==='winter'?snowSpruceGeo:spruceGeo,bio==='winter'?snowSpruceMats:spruceMats,{o,x,y,z,ry,sx:s,sy:s*(.85+.32*Math.abs(Math.sin(x*12.9+z*78.2))),sz:s});
  objects.push(o);
 }
 // Металл: текстура вырезана со скриншота, угловатый валун
@@ -749,7 +761,7 @@ for(let i=0,NT=Math.round(460*ISLAND_K*ISLAND_K*.75);i<NT;i++){
  const a=rnd()*Math.PI*2,r=14+Math.sqrt(rnd())*118*ISLAND_K,x=Math.cos(a)*r,z=Math.sin(a)*r,h=terrainHeight(x,z);
  if(r<18||h<=-.95)continue;
  if(Math.abs(x-cityCenter.x)<64&&Math.abs(z-cityCenter.z)<64)continue;     // в городе деревьев нет
- if(inMRT(x,z,12)||roadDist(x,z)<7)continue;
+ if(inGas(x,z,8)||roadDist(x,z)<7)continue;
  if(!freeSpot(x,z,3.2))continue;
  const dn=.5+.5*Math.sin(x*.045+1.3)*Math.cos(z*.05-.4)+.25*Math.sin((x-z)*.09),q=rnd();
  if(r>104*ISLAND_K&&h>-.9){if(q<.6){addTree(x,z,.85+rnd()*.5,'pine')}else if(q<.8)addRock(x,z,.6+rnd()*.7);else continue}
@@ -762,7 +774,7 @@ for(let i=0,NT=Math.round(460*ISLAND_K*ISLAND_K*.75);i<NT;i++){
 {let sd=424242;const orn=()=>(sd=(sd*1664525+1013904223)>>>0)/4294967296;
  for(const [ore,N] of [['iron',64],['sulfur',48]])for(let i=0,c=0;c<N&&i<3200;i++){
   const a=orn()*Math.PI*2,r=22+Math.sqrt(orn())*108*ISLAND_K,x=Math.cos(a)*r,z=Math.sin(a)*r,h=terrainHeight(x,z);
-  if(h<=-.8||(Math.abs(x-cityCenter.x)<64&&Math.abs(z-cityCenter.z)<64)||inMRT(x,z,12)||roadDist(x,z)<7||!freeSpot(x,z,4))continue;
+  if(h<=-.8||(Math.abs(x-cityCenter.x)<64&&Math.abs(z-cityCenter.z)<64)||inGas(x,z,8)||roadDist(x,z)<7||!freeSpot(x,z,4))continue;
   placed.push([x,z]);addRock(x,z,.9+orn()*.5,ore);c++}}
 
 // ---- сборка инстансов + отсечение по расстоянию и направлению взгляда ----
@@ -815,7 +827,7 @@ function scatter(mesh,n,rmax,ok,place,color){
  const m=new THREE.Matrix4(),q=new THREE.Quaternion(),e=new THREE.Euler(),pos=new V3(),sc=new V3();let k=0;
  for(let t=0;t<n*10&&k<n;t++){
   const a=nr()*6.2832,r=Math.sqrt(nr())*rmax,x=Math.cos(a)*r,z=Math.sin(a)*r,h=terrainHeight(x,z);
-  if(h<-.85||cityInfluence(x,z)>.5||mrtInfluence(x,z)>.3||!ok(x,z,r))continue;
+  if(h<-.85||cityInfluence(x,z)>.5||gasInfluence(x,z)>.3||!ok(x,z,r))continue;
   place(sc);e.set(0,nr()*6.28,0);q.setFromEuler(e);pos.set(x,h-.02,z);m.compose(pos,q,sc);mesh.setMatrixAt(k,m);mesh.setColorAt(k,color());k++;
  }
  mesh.count=k;mesh.instanceMatrix.needsUpdate=true;if(mesh.instanceColor)mesh.instanceColor.needsUpdate=true;mesh.receiveShadow=true;scene.add(mesh);
@@ -1084,24 +1096,29 @@ for(const[x,z]of[[-30,-12],[-22,14],[-6,-30],[4,-10],[8,22],[20,-6],[24,30],[-34
  for(const sp of lootCrateSpots){if(free(sp.x,sp.z))continue;
   search:for(let r=.5;r<9;r+=.5)for(let a=0;a<6.28;a+=.4){const x=sp.x+Math.cos(a)*r,z=sp.z+Math.sin(a)*r;if(free(x,z)){sp.x=x;sp.z=z;break search}}}}
 
-// ================== МИНИ-РТ «СКЛАД»: здесь спавнятся ящики с хорошим лутом ==================
+// ================== ЗАПРАВКИ У ДОРОГИ ==================
 {
- const MX=MRT.x,MZ=MRT.z;GY=MRT.y;LY=GY+.12;CR_RICH=true;
- box('concrete',MX,GY+.01,MZ,40,.04,40,0xb8b6ae);
- box('asphalt',MX,GY+.03,MZ,6,.06,40);
- for(let t=-16.5;t<18;t+=3)for(const s of[-1,1]){
-  if(Math.abs(t)>2.9&&crnd()>.1){const h=crnd()<.15?1.1:2.2;box('metal',MX+t,LY+h/2,MZ+s*18,3,h,.16);solid(MX+t-1.5,MX+t+1.5,MZ+s*18-.2,MZ+s*18+.2)}
-  if(crnd()>.12){const h=crnd()<.15?1.1:2.2;box('metal',MX+s*18,LY+h/2,MZ+t,.16,h,3);solid(MX+s*18-.2,MX+s*18+.2,MZ+t-1.5,MZ+t+1.5)}
+ const cv=document.createElement('canvas');cv.width=256;cv.height=320;const c=cv.getContext('2d');
+ c.fillStyle='#b8322a';c.fillRect(0,0,256,320);c.fillStyle='#fff';c.textAlign='center';c.font='bold 40px Arial';c.fillText('ЗАПРАВКА',128,60);
+ c.font='bold 36px Arial';['АИ-92   54','АИ-95   59','ДТ      62'].forEach((t,i)=>c.fillText(t,128,135+i*70));
+ const tex=new THREE.CanvasTexture(cv);tex.colorSpace=THREE.SRGBColorSpace;const sm=new THREE.MeshStandardMaterial({map:tex,roughness:.8});
+ for(const G of GAS){
+  const R=G.rot,P=(a,b)=>R?[G.x-b,G.z+a]:[G.x+a,G.z+b],yaw=R?Math.PI/2:0;
+  GY=GAS_Y;LY=GY+.12;
+  const bx=(m,a,y,b,w,h,d,col)=>{const[x,z]=P(a,b);box(m,x,y,z,R?d:w,h,R?w:d,col)};
+  const sol=(a,b,w,d)=>{const[x,z]=P(a,b);solidC(x,z,R?d:w,R?w:d)};
+  bx('concrete',0,GY+.01,-2,26,.04,24,0xb8b6ae);
+  bx('asphalt',0,GY+.04,5,22,.06,18);
+  {const[x,z]=P(0,-9);hollow(x,z,R?6:10,R?10:6,1,R?'W':'S',{mat:'concrete',ww:2,sill:.9,wh:1.6,roofKeep:.7,crates:0})}
+  bx('paint',0,LY+4.7,3,13,.4,7,0xc4382a);bx('paint',0,LY+4.4,3,13.1,.25,7.1,0xe8e4d6);
+  for(const i of[-1,1])for(const j of[-1,1]){bx('paint',i*5.2,LY+2.2,3+j*2.4,.55,4.4,.55,0xb7b7ad);sol(i*5.2,3+j*2.4,.7,.7)}
+  for(const a of[-3,0,3]){bx('paint',a,LY+.55,3,.6,1.1,.9,0xd4d0c4);bx('paint',a,LY+1.2,3,.7,.25,1,0xc4382a);sol(a,3,.7,1)}
+  for(const[a,b]of[[11,-8],[11,-6.8],[10,-7.4],[-11,-7]]){bx('paint',a,LY+.45,b,.62,.9,.62,pick([0x8a3b2e,0x2f4f6e,0x4a6a3c]));sol(a,b,.62,.62)}
+  {const[x,z]=P(-9,5);car(x,z,yaw+.15,0x6d4a36)}
+  bx('paint',12,LY+1.5,10,.25,3,.25,0x55585a);bx('paint',12,LY+4,10,.2,2.4,1.9,0xb8322a);sol(12,10,.5,.5);
+  for(const s of[-1,1]){const[x,z]=P(12+s*.11,10),m=new THREE.Mesh(new THREE.PlaneGeometry(1.8,2.25),sm);m.position.set(x,LY+4,z);m.rotation.y=R?(s>0?0:Math.PI):s*Math.PI/2;scene.add(m)}
+  for(const[a,b,rich]of[[-3.5,-9.8,true],[3.5,-10,false],[3.5,-8,false],[0,-14.2,true],[9,-2,false],[8,7,false]]){const[x,z]=P(a,b);CR_RICH=rich;crate(x,z)}
  }
- hollow(MX-6,MZ-8,14,10,1,'S',{mat:'metal',fh:5.2,pitch:7,ww:1.6,sill:3.2,wh:1.4,doorW:5,doorH:4.2,roofKeep:.4,breakChance:.1,crates:3});
- hollow(MX+9,MZ-9,8,6,1,'W',{mat:'concrete',ww:2,sill:.9,wh:1.6,roofKeep:.7,crates:2});
- const cc=[0x8a3b2e,0x2f4f6e,0x4a6a3c,0xb5702a];
- container(MX-8,MZ+10,0,pick(cc),1);container(MX+2,MZ+12,Math.PI/2,pick(cc),2);container(MX+10,MZ+8,0,pick(cc),crnd()<.5?2:1);
- waterTower(MX+11,MZ+2);
- for(const[bx,bz]of[[-16,-14],[-15,-12.6],[-16.2,-11.5],[15.5,15],[14.2,16],[16,13.6]]){box('paint',MX+bx,LY+.45,MZ+bz,.62,.9,.62,pick([0x8a3b2e,0x2f4f6e,0x4a6a3c]));solidC(MX+bx,MZ+bz,.62,.62)}
- for(const[lx,lz,dx]of[[-15,-15,1],[15,-15,-1],[-15,15,1],[15,15,-1]])lamp(MX+lx,MZ+lz,dx,0);
- dumpster(MX-15,MZ+6,0);
- for(const[cx,cz]of[[-3,3],[5,5],[-14,3],[15,-1],[-8,7],[3,7],[11,2],[-1,15]])crate(MX+cx,MZ+cz);
  GY=CITY_Y;LY=GY+.12;CR_RICH=false;
 }
 // ---- вывод ----
@@ -1264,8 +1281,8 @@ for(const c of colliders)gAdd(gridCol,c.x0-.4,c.x1+.4,c.z0-.4,c.z1+.4,c);
 
 
 // Каждый запуск — новая случайная точка появления на свободном пляже.
-const spawnAngle=Math.random()*Math.PI*2,spawnRadius=(124+Math.random()*12)*ISLAND_K;
-const spawnX=Math.cos(spawnAngle)*spawnRadius,spawnZ=Math.sin(spawnAngle)*spawnRadius;
+let spawnX,spawnZ;
+do{const an=Math.random()*Math.PI*2,rr=(124+Math.random()*12)*ISLAND_K;spawnX=Math.cos(an)*rr;spawnZ=Math.sin(an)*rr}while(biomeAt(spawnX,spawnZ)==='winter');
 const player={x:spawnX,z:spawnZ,yaw:Math.atan2(spawnX,spawnZ),pitch:0,speed:5.5};camera.position.set(player.x,terrainHeight(player.x,player.z)+1.72,player.z);
 const keys={};
 const itemDefs={
@@ -1914,14 +1931,14 @@ function inventoryPanel(){
  const range=(a,n)=>Array.from({length:n},(_,k)=>cell(a+k)).join('');
  const ps=pickedSlot!==null?slots[pickedSlot]:null;
  makePanel('ИНВЕНТАРЬ',`
- <div class="iv" style="left:14%;top:14%"><h3>ПЕРСОНАЖ</h3><div class="ivBox" style="grid-template-columns:26vmin 12.4vmin"><div id="invChar" style="grid-row:span 4"></div><div class="ic" id="armorCell" style="border:2px solid #c99a62">${worn?ic(worn):'<small>БРОНЯ</small>'}</div>${'<div class="ic"></div>'.repeat(3)}</div></div>
+ <div class="iv" style="left:14%;top:14%"><h3>ПЕРСОНАЖ</h3><div class="ivBox" style="grid-template-columns:26vmin 12.4vmin"><div id="invChar" style="grid-row:span 4"></div>${ARMOR_SLOTS.map(k=>`<div class="ic" data-armor="${k}" style="border:2px solid #c99a62">${worn[k]?ic(worn[k]):`<small>${ARMOR_NAMES[k]}</small>`}</div>`).join('')}</div></div>
  <div class="iv" style="right:8%;top:14%"><h3>ИНВЕНТАРЬ</h3><div class="ivBox" style="grid-template-columns:repeat(6,12.4vmin)">${range(5,24)}</div></div>
  <div class="iv" style="left:50%;bottom:2%;transform:translateX(-50%);display:flex;gap:1vmin">${range(0,5)}</div>
  <div class="iv" style="right:8%;top:2%;display:flex;gap:2vmin"><button class="ivBtn" style="border-color:#f2c94c">🧰</button><button class="ivBtn" id="ivCraft">⚒</button><button class="ivBtn" id="ivClose">✕</button></div>
  ${ps?`<div class="iv" style="right:8%;bottom:17%;display:flex;gap:1vmin;align-items:center"><span>${itemDefs[ps.id].name} ×${ps.count}</span><button class="menuBtn alt" style="margin:0;padding:8px" data-drop="one">ВЫБРОСИТЬ 1</button><button class="menuBtn alt" style="margin:0;padding:8px" data-drop="all">ВСЁ</button></div>`:''}`);
  document.querySelector('#panelShade').classList.add('inv');
  document.querySelector('#ivClose').onclick=closePanel;document.querySelector('#ivCraft').onclick=craftPanel;
- document.querySelector('#armorCell').onclick=()=>{if(pickedSlot!==null&&wearSlot(pickedSlot)){inventoryPanel();return}takeOffArmor();inventoryPanel()};
+ document.querySelectorAll('[data-armor]').forEach(el=>el.onclick=()=>{if(pickedSlot!==null&&wearSlot(pickedSlot)){inventoryPanel();return}takeOffArmor(el.dataset.armor);inventoryPanel()});
  try{ivDraw();const loop=()=>{if(!ivR.domElement.isConnected||document.querySelector('#panelShade').classList.contains('hidden'))return;ivR.render(ivScene,ivCam);requestAnimationFrame(loop)};requestAnimationFrame(loop)}catch(e){toast('Ошибка модели: '+e.message);console.warn(e)}
  document.querySelectorAll('[data-drop]').forEach(b=>b.onclick=()=>dropSlot(pickedSlot,b.dataset.drop));
  document.querySelectorAll('[data-slot]').forEach(el=>{
@@ -2310,9 +2327,9 @@ function hurtPlayer(d){
  sfx('hit');if(pHP<=0)diePlayer();updHud();
 }
 function diePlayer(){
- if(worn)slots.push({id:worn,count:1});
+ for(const k of ARMOR_SLOTS)if(worn[k])slots.push({id:worn[k],count:1});
  try{if(window.MP)window.MP.dropBag(player.x,player.z)}catch(e){console.warn(e)}
- slots.length=29;setWorn(null);
+ slots.length=29;for(const k of ARMOR_SLOTS)setWorn(k,null);
  for(let i=0;i<slots.length;i++)slots[i]=null;
  slots[0]={id:'axe',count:1};pickedSlot=null;useHeld=false;
  try{closePanel()}catch(e){}
@@ -2365,7 +2382,7 @@ function makeAnimalMesh(type){
 function randSpot(minD){
  for(let t=0;t<80;t++){
   const ang=Math.random()*6.2832,r=26+Math.random()*80*ISLAND_K,x=Math.cos(ang)*r,z=Math.sin(ang)*r;
-  if(inCity(x,z,6)||inMRT(x,z,6)||terrainHeight(x,z)<-.3||!canStandAt(x,z))continue;
+  if(inCity(x,z,6)||inGas(x,z,6)||terrainHeight(x,z)<-.3||!canStandAt(x,z))continue;
   if(minD&&Math.hypot(x-player.x,z-player.z)<minD)continue;
   return{x,z};
  }
@@ -2424,7 +2441,7 @@ function harvest(a){
  lastLoot=now;addItem('meat',m,true);addItem('cloth',c,true);addItem('leather',l,true);selectSlot(selected,true);oxNote('🥩 Мясо ×'+m+', 🧵 ткань ×'+c+', 🟫 кожа ×'+l,2800);
  removeAnimal(a);sfx('craft');updHud();toast('🥩 Мясо ×'+m+', 🧵 ткань ×'+c,2800);
 }
-function canWalk(x,z){return canStandAt(x,z)&&!inCity(x,z,0)&&!inMRT(x,z,0)&&x*x+z*z<(108*ISLAND_K)**2}
+function canWalk(x,z){return canStandAt(x,z)&&!inCity(x,z,0)&&!inGas(x,z,0)&&x*x+z*z<(108*ISLAND_K)**2}
 function stepAnimal(a,dt){
  const S=a.s,dx=player.x-a.x,dz=player.z-a.z,dP=Math.hypot(dx,dz),playing=started;
  a.stateT-=dt;if(a.attackCd>0)a.attackCd-=dt;
@@ -2666,7 +2683,7 @@ function bCompute(mode){
   const p=bAimGround(9),i=Math.round(p.x/BS),j=Math.round(p.z/BS),x=i*BS,z=j*BS,R=BS/2;Object.assign(r,{i,j,x,z});
   if(bFloors.has(i+','+j)){r.msg='Здесь уже есть пол';return r}
   if(inCity(x,z,3)){r.msg='В городе строить нельзя';return r}
-   if(inMRT(x,z,3)){r.msg='На монументе строить нельзя';return r}
+   if(inGas(x,z,3)){r.msg='На заправке строить нельзя';return r}
    if(!bAccess(x,z)){r.msg=bNoAcc;return r}
   if(x*x+z*z>(ISLAND_RADIUS-12)**2){r.msg='Слишком близко к краю острова';return r}
   const t=bTerr(i,j);if(t.min<-.6){r.msg='Нельзя строить в воде';return r}
@@ -2683,7 +2700,7 @@ function bCompute(mode){
   let base=null;for(const[a,b]of wallCells(o,i,j)){const f=bFloors.get(a+','+b);if(f)base=base===null?f.top:Math.max(base,f.top)}
   if(base===null){r.msg='Стену можно ставить только на пол';return r}
   const rc=o===0?[cx-1.5,cx+1.5,cz-.15,cz+.15]:[cx-.15,cx+.15,cz-1.5,cz+1.5];
-  if(inMRT(cx,cz,3)){r.msg='На монументе строить нельзя';return r}
+  if(inGas(cx,cz,3)){r.msg='На заправке строить нельзя';return r}
    if(!bAccess(cx,cz)){r.msg=bNoAcc;return r}
    if(bBlockedRect(rc[0],rc[1],rc[2],rc[3],false)){r.msg='Мешает препятствие';return r}
   if(bPlayerIn(rc[0],rc[1],rc[2],rc[3],.45)){r.msg='Отойди — ты стоишь на месте стены';return r}
@@ -2727,7 +2744,7 @@ function bWardTarget(kind){
  const rc=wardRect(x,z,yaw,kind),hs=[[rc[0],rc[2]],[rc[1],rc[2]],[rc[0],rc[3]],[rc[1],rc[3]]].map(([a,b])=>bGroundY(a,b)),y=Math.max(...hs);r.y=y;
  if(Math.hypot(x-player.x,z-player.z)>8){r.msg='Слишком далеко';return r}
  if(inCity(x,z,0)){r.msg='В городе ставить нельзя';return r}
- if(inMRT(x,z,0)){r.msg='На монументе ставить нельзя';return r}
+ if(inGas(x,z,0)){r.msg='На заправке ставить нельзя';return r}
  if(!bAccess(x,z)){r.msg=bNoAcc;return r}
  if(y<.2){r.msg='Нельзя ставить у воды';return r}
  if(y-Math.min(...hs)>.5){r.msg='Слишком неровное место';return r}
@@ -3009,9 +3026,9 @@ function openCrate(c){
  lastLoot=now;
  if(!c.items){c.items=rollCrate(c);c.searched=false}
  if(!c.opened){c.opened=true;c.m.geometry=crateGeos.open;shadowDirty=true}
- lootUI({title:c.rich?'📦 ЯЩИК СКЛАДА':'📦 ЯЩИК',items:c.items,cap:Math.max(6,c.items.length),search:!c.searched,
+ lootUI({title:c.rich?'📦 ЯЩИК ЗАПРАВКИ':'📦 ЯЩИК',items:c.items,cap:Math.max(6,c.items.length),search:!c.searched,
   onRevealed:()=>{c.searched=true},onEmpty:()=>{c.respawn=Date.now()+(c.rich?RICH_RESPAWN:CRATE_RESPAWN)}})}
-let mrtSeen=false;setInterval(()=>{if(!started)return;if(inMRT(player.x,player.z,0)){if(!mrtSeen){mrtSeen=true;toast('📍 Мини-РТ «Склад»: тут спавнятся ящики с лутом',3500)}}else if(!inMRT(player.x,player.z,12))mrtSeen=false},1500);
+let gasSeen=false;setInterval(()=>{if(!started)return;if(inGas(player.x,player.z,0)){if(!gasSeen){gasSeen=true;toast('⛽ Заправка: тут спавнятся ящики с лутом',3500)}}else if(!inGas(player.x,player.z,12))gasSeen=false},1500);
 setInterval(()=>{const t=Date.now();for(const c of lootCrates)if(c.respawn&&t>=c.respawn){c.items=null;c.opened=false;c.searched=false;c.respawn=0;c.m.geometry=crateGeos.closed;shadowDirty=true}},4000);
 
 
@@ -3086,7 +3103,7 @@ function meshHeight(x,z){
  const fr=Math.hypot(x,z)/ISLAND_RADIUS*rings,fa=((Math.atan2(z,x)/6.2831853+1)%1)*segments,j=Math.floor(fr),i=Math.floor(fa),u=fr-j,v=fa-i;
  const h=(j,i)=>{const r=ISLAND_RADIUS*j/rings,a=i/segments*Math.PI*2;return terrainHeight(Math.cos(a)*r,Math.sin(a)*r)};
  return u+v<=1?h(j,i)*(1-u-v)+h(j,i+1)*v+h(j+1,i)*u:h(j+1,i+1)*(u+v-1)+h(j+1,i)*(1-v)+h(j,i+1)*(1-u)}
-const roadSkip=(x,z)=>(Math.abs(x-cityCenter.x)<53&&Math.abs(z-cityCenter.z)<53)||inMRT(x,z,-4);
+const roadSkip=(x,z)=>(Math.abs(x-cityCenter.x)<53&&Math.abs(z-cityCenter.z)<53);
 {const P=[],C_=[];
  const strip=(a,b,off0,off1,col,lift)=>{const pt=(p,o)=>{const x=p.x+p.nx*o,z=p.z+p.nz*o;return[x,meshHeight(x,z)+lift,z]};
   const q=[pt(a,off0),pt(b,off0),pt(a,off1),pt(b,off1)];for(const k of[0,2,1,1,2,3]){P.push(...q[k]);C_.push(...col)}};
@@ -3102,7 +3119,7 @@ const barrels=[],scrapDrops=[];
   add(.42,1.1,.55,col);for(const y of[.06,.38,.74,1.08])add(.45,.07,y,0x3a3330);return mergeGeo(a)};
  const geos=[mkGeo(0x9c3b26),mkGeo(0x2f5578),mkGeo(0x8a6a2c)],mat=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.6,metalness:.35});
  let seed=5150;const br=()=>(seed=(seed*1664525+1013904223)>>>0)/4294967296;
- const put=(x,z)=>{if(roadSkip(x,z)||(Math.abs(x-cityCenter.x)<62&&Math.abs(z-cityCenter.z)<62)||inMRT(x,z,3)||!canStandAt(x,z))return;
+ const put=(x,z)=>{if(roadSkip(x,z)||(Math.abs(x-cityCenter.x)<62&&Math.abs(z-cityCenter.z)<62)||inGas(x,z,3)||!canStandAt(x,z))return;
   const y=terrainHeight(x,z),m=new THREE.Mesh(geos[barrels.length%3],mat);m.position.set(x,y,z);m.rotation.y=br()*6.28;m.castShadow=m.receiveShadow=true;scene.add(m);
   const col={x0:x-.42,x1:x+.42,z0:z-.42,z1:z+.42,h:y+1.15};gAdd(gridCol,col.x0-.4,col.x1+.4,col.z0-.4,col.z1+.4,col);
   barrels.push({x,y,z,m,col,hp:50,dead:false,back:0})};
@@ -3131,10 +3148,10 @@ setInterval(()=>{const t=Date.now();
 },200);
 
 // ================== ВЕРСТАК И ИЗУЧЕНИЕ ==================
-const RESEARCH={sniper:220,pump:90,lmg:250,grenade:150,larmor:50,iarmor:200,bullet:40,bolt:25,crossbow:60,revolver:80,hrifle:125,smg:150,rocket:100,rlauncher:200,rifle:250,c4:250};
+const RESEARCH={sniper:220,pump:90,lmg:250,grenade:150,iarmor:200,ihelm:60,ipants:60,iboots:40,bullet:40,bolt:25,crossbow:60,revolver:80,hrifle:125,smg:150,rocket:100,rlauncher:200,rifle:250,c4:250};
 const RKEY='old_oxide_research_v1',WKEY='old_oxide_bench_v1';
 const known=new Set();try{for(const id of JSON.parse(localStorage.getItem(RKEY)||'[]'))known.add(id)}catch(e){}
-const REQ={crossbow:'bolt',revolver:'bullet',smg:'revolver',rifle:'smg',lmg:'rifle',pump:'revolver',hrifle:'pump',sniper:'hrifle',iarmor:'larmor',grenade:'bullet',rocket:'grenade',rlauncher:'rocket',c4:'rlauncher'};
+const REQ={crossbow:'bolt',revolver:'bullet',smg:'revolver',rifle:'smg',lmg:'rifle',pump:'revolver',hrifle:'pump',sniper:'hrifle',ihelm:'iarmor',ipants:'iarmor',iboots:'iarmor',grenade:'bullet',rocket:'grenade',rlauncher:'rocket',c4:'rlauncher'};
 const isLocked=id=>id in RESEARCH&&!known.has(id);
 const benches=[];
 function mkBench(){const g=new THREE.Group();
@@ -3178,36 +3195,57 @@ Object.assign(itemDefs,{
 });
 {const svg=(a,b)=>'data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="128" height="128" stroke="#1d1a17" stroke-width="2" stroke-linejoin="round"><path fill="'+a+'" d="M20 8L27 8Q32 16 37 8L44 8L58 18L51 30L46 27V56H18V27L13 30L6 18z"/><path fill="none" stroke="'+b+'" stroke-width="3" d="M32 17V54M20 34H44M20 45H44"/></svg>');
  ICO.larmor=svg('#8a5a32','#c99a62');ICO.iarmor=svg('#9aa3ab','#4f565d');}
-RECIPES.push({g:'Броня',id:'larmor',cost:{leather:20,cloth:15}},{id:'iarmor',cost:{metal:80,leather:10}});
+// элементы брони: larmor/iarmor остаются куртками, чтобы не сломать сохранения
+const ARMOR_SLOTS=['head','body','legs','feet'],ARMOR_NAMES={head:'ШЛЕМ',body:'ТЕЛО',legs:'НОГИ',feet:'ОБУВЬ'};
+const ARMOR_IDS={head:['lhelm','ihelm'],body:['larmor','iarmor'],legs:['lpants','ipants'],feet:['lboots','iboots']};
+{const P={head:['шлем','🪖',.06,{leather:4,cloth:3},{metal:18,leather:2}],body:['куртка','🦺',.11,{leather:9,cloth:7},{metal:36,leather:4}],
+  legs:['штаны','👖',.05,{leather:5,cloth:4},{metal:18,leather:3}],feet:['ботинки','🥾',.03,{leather:2,cloth:1},{metal:8,leather:1}]};
+ for(const sl of ARMOR_SLOTS){const[n,icon,d,lc,ic2]=P[sl];ARMOR_IDS[sl].forEach((id,i)=>{const name=(i?'Железные: ':'Кожаные: ')+n,def=d*(i+1);
+  itemDefs[id]={name,short:(i?'Жел. ':'Кож. ')+n,icon,stack:1,type:'armor',slot:sl,def,desc:'Урон меньше на '+Math.round(def*100)+'%. Возьми в руку и жми НАДЕТЬ'};
+  ICO[id]=sl==='body'?ICO[i?'iarmor':'larmor']:'data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="128" height="128"><path fill="'+(i?'#9aa3ab':'#8a5a32')+'" stroke="#1d1a17" stroke-width="3" d="'+
+   {head:'M10 42C10 4 54 4 54 42H42V32H22V42Z',legs:'M18 8H46L50 56H36L32 28L28 56H14Z',feet:'M10 14H26V40L34 46V54H10ZM38 14H54V54H38V46L38 40Z'}[sl]+'"/></svg>');
+  RECIPES.push({g:'Броня',id,cost:i?ic2:lc});});}}
 const AKEY='old_oxide_armor_v1';
-let worn=null;try{const a=localStorage.getItem(AKEY);if(a&&itemDefs[a]&&itemDefs[a].type==='armor')worn=a}catch(e){}
-function armorFactor(){return 1-(worn?itemDefs[worn].def:0)}
-function setWorn(id){worn=id;try{id?localStorage.setItem(AKEY,id):localStorage.removeItem(AKEY)}catch(e){}armorHud()}
+const worn={head:null,body:null,legs:null,feet:null};
+try{const a=localStorage.getItem(AKEY);if(a){const o=a[0]==='{'?JSON.parse(a):{body:a};for(const k of ARMOR_SLOTS)if(o[k]&&itemDefs[o[k]]&&itemDefs[o[k]].slot===k)worn[k]=o[k]}}catch(e){}
+const armorDef=()=>ARMOR_SLOTS.reduce((t,k)=>t+(worn[k]?itemDefs[worn[k]].def:0),0);
+function armorFactor(){return 1-armorDef()}
+function setWorn(sl,id){worn[sl]=id;try{localStorage.setItem(AKEY,JSON.stringify(worn))}catch(e){}armorHud()}
 function armorHud(){const hp=document.querySelector('#hp');if(!hp)return;let el=document.querySelector('#armorStat');
  if(!el){el=document.createElement('span');el.id='armorStat';hp.parentNode.appendChild(el)}
- el.textContent=worn?' · 🛡 '+Math.round(itemDefs[worn].def*100)+'%':''}
+ el.textContent=armorDef()?' · 🛡 '+Math.round(armorDef()*100)+'%':''}
 armorHud();
 // надеть из ячейки i; снятая старая броня ложится на её место
 function wearSlot(i){const it=slots[i];if(!it||itemDefs[it.id].type!=='armor')return false;
- const old=worn;setWorn(it.id);slots[i]=old?{id:old,count:1}:null;pickedSlot=null;
- renderHotbar();selectSlot(selected,true);sfx('craft');oxNote('🛡 Надето: '+itemDefs[worn].name);return true}
-function takeOffArmor(){if(!worn)return;if(!fitsInventory({[worn]:1})){oxNote('Рюкзак полон');return}
- const id=worn;setWorn(null);addItem(id,1);selectSlot(selected,true);sfx('craft');oxNote('Снято: '+itemDefs[id].name)}
+ const sl=itemDefs[it.id].slot,old=worn[sl];setWorn(sl,it.id);slots[i]=old?{id:old,count:1}:null;pickedSlot=null;
+ renderHotbar();selectSlot(selected,true);sfx('craft');oxNote('🛡 Надето: '+itemDefs[it.id].name);return true}
+function takeOffArmor(sl){const id=worn[sl];if(!id)return;if(!fitsInventory({[id]:1})){oxNote('Рюкзак полон');return}
+ setWorn(sl,null);addItem(id,1);selectSlot(selected,true);sfx('craft');oxNote('Снято: '+itemDefs[id].name)}
 function armorUse(){const it=slots[selected];return !!it&&itemDefs[it.id].type==='armor'&&wearSlot(selected)}
+// мороз: в зиме без брони (кожаной или железной) здоровье тает
+let coldWarned=false;setInterval(()=>{if(!started)return;
+ if((worn.body&&worn.legs)||biomeAt(player.x,player.z)!=='winter'){coldWarned=false;return}
+ if(!coldWarned){coldWarned=true;toast('❄ Холодно! Надень куртку и штаны (кожаные или железные)',3500)}
+ const dies=pHP<=4;hurtPlayer(4);if(dies)toast('🥶 Ты замёрз. Вещи остались в сумке на месте смерти',4200);
+},1000);
 
 // ---- 3D-модели брони ----
 const armorExtra=Object.fromEntries(Object.entries({steel:[0xc3ccd4,.28,.8],dark:[0x25221f,.6,.4],brass:[0xc99a3e,.35,.8],thread:[0xd9c196,.9,0],strap:[0x4a3322,.9,0]})
  .map(([k,[color,roughness,metalness]])=>[k,new THREE.MeshStandardMaterial({color,roughness,metalness,side:THREE.DoubleSide})]));
 const armorMats={larmor:new THREE.MeshStandardMaterial({color:0x7a4a25,roughness:.9,side:THREE.DoubleSide}),iarmor:new THREE.MeshStandardMaterial({color:0x9aa4ad,roughness:.35,metalness:.7,side:THREE.DoubleSide})};
 const armorTrim={larmor:new THREE.MeshStandardMaterial({color:0x3d2615,roughness:.95}),iarmor:new THREE.MeshStandardMaterial({color:0x4a5056,roughness:.5,metalness:.7})};
-function dressArmor(man,id){
+function dressArmor(man,set){
  const u=man.userData;for(const m of u.armor||[])m.parent&&m.parent.remove(m);u.armor=[];
- if(!id||!u.armL)return;
+ for(const[i,id]of['larmor','iarmor'].entries()){const keep=ARMOR_SLOTS.filter(k=>set[k]===ARMOR_IDS[k][i]);if(keep.length)buildArmor(man,id,keep)}
+}
+function buildArmor(man,id,keep){
+ const u=man.userData,first=u.armor.length;let tag='body';
+ if(!u.armL)return;
  man.updateMatrixWorld(true);
  const at=o=>man.worldToLocal(o.getWorldPosition(new V3()));
  const sL=at(u.armL),sR=at(u.armR),hL=at(u.legL),hR=at(u.legR),sy=(sL.y+sR.y)/2,hy=(hL.y+hR.y)/2,cz=(sL.z+sR.z)/2,half=Math.abs(sR.x-sL.x)/2,H=sy-hy,iron=id==='iarmor';
  const M=armorMats[id],T=armorTrim[id],X=armorExtra,D=X.dark,ACC=iron?X.steel:X.brass,STR=iron?X.strap:T,PI=Math.PI;
- const add=(par,geo,mat,x=0,y=0,z=0)=>{const m=new THREE.Mesh(geo,mat);m.position.set(x,y,z);m.castShadow=true;par.add(m);u.armor.push(m);return m};
+ const add=(par,geo,mat,x=0,y=0,z=0)=>{const m=new THREE.Mesh(geo,mat);m.position.set(x,y,z);m.castShadow=true;m.userData.slot=tag;par.add(m);u.armor.push(m);return m};
  const ball=(par,r,mat,x,y,z)=>add(par,new THREE.SphereGeometry(r,8,6),mat,x,y,z);
  const box=(par,w,h,d,mat,x,y,z)=>add(par,new THREE.BoxGeometry(w,h,d),mat,x,y,z);
  const cyl=(par,r0,r1,h,mat,y,start=0,len=PI*2,z=cz)=>add(par,new THREE.CylinderGeometry(r0,r1,h,24,1,true,start,len),mat,0,y,z);
@@ -3240,6 +3278,7 @@ function dressArmor(man,id){
   studs(half*.79,Y(.25),20,X.thread,.006);
  }
  // набедренные пластины
+ tag='legs';
  for(let i=0;i<5;i++){const a=PI/2+i*PI/4,p=box(man,half*.55,H*.22,.028,i%2?T:M,Math.sin(a+PI/2)*half*.84,Y(-.07),cz-Math.cos(a+PI/2)*half*.6);p.rotation.y=-(a+PI/2);
   ball(p,.012,ACC,0,H*.06,-.018)}
  // щитки вдоль костей
@@ -3249,7 +3288,7 @@ function dressArmor(man,id){
    const n=ball(joint,.011,ACC,0,0,0);n.position.copy(v).multiplyScalar(t+(t===from?.05:-.05));n.position.z-=r}};
  const kneeY=at(u.shinL).y;
  for(const[side,arm,fore,leg,shin]of[[-1,u.armL,u.foreL,u.legL,u.shinL],[1,u.armR,u.foreR,u.legR,u.shinR]]){
-  const out=Math.sign(at(arm).x)||side;
+  const out=Math.sign(at(arm).x)||side;tag='body';
   // наплечник из трёх чешуй
   for(let i=0;i<3;i++){const p=add(arm,new THREE.SphereGeometry((iron?.115:.098)-i*.008,16,8,0,PI*2,0,PI*(.5-i*.04)),iron?(i%2?M:X.steel):(i%2?T:M),out*(.008+i*.022),.022-i*.05,0);p.rotation.z=-out*(.2+i*.22);
    const e=add(p,new THREE.TorusGeometry(((iron?.115:.098)-i*.008)*Math.sin(PI*(.5-i*.04)),.007,6,24),STR,0,((iron?.115:.098)-i*.008)*Math.cos(PI*(.5-i*.04)),0);e.rotation.x=PI/2}
@@ -3257,15 +3296,16 @@ function dressArmor(man,id){
   if(fore){if(iron){seg(arm,fore.position,.082,.074,.35,.55,M);seg(arm,fore.position,.078,.068,.57,.82,X.steel);
      ball(fore,.062,X.steel,0,0,0).scale.set(1,1,1.15);ball(fore,.016,D,0,0,.075)}
    seg(fore,fore.position,.07,.054,.14,.8,iron?M:T);seg(fore,fore.position,.074,.064,.3,.5,iron?X.steel:M)}
-  if(shin){seg(leg,shin.position,.128,.108,.1,.45,M);seg(leg,shin.position,.11,.092,.47,.8,iron?X.steel:T);
+  if(shin){tag='legs';seg(leg,shin.position,.128,.108,.1,.45,M);seg(leg,shin.position,.11,.092,.47,.8,iron?X.steel:T);
    const k=ball(shin,.075,iron?X.steel:T,0,0,-.055);k.scale.set(1,1.15,.7);ball(shin,.02,ACC,0,0,-.11);
    seg(shin,shin.position,.094,.072,.14,.78,iron?M:T);seg(shin,shin.position,.098,.084,.2,.4,iron?X.steel:M);
    box(shin,.024,shin.position.length()*.55,.02,iron?T:D,0,-shin.position.length()*.48,-.088);
    // ботинки
-   const fy=-kneeY+.06;box(shin,.135,.11,.2,iron?M:D,0,fy,-.025);box(shin,.13,.075,.085,iron?X.steel:T,0,fy-.016,-.15);
+   tag='feet';const fy=-kneeY+.06;box(shin,.135,.11,.2,iron?M:D,0,fy,-.025);box(shin,.13,.075,.085,iron?X.steel:T,0,fy-.016,-.15);
    box(shin,.148,.028,.31,D,0,fy-.062,-.05);cyl(shin,.074,.07,.09,iron?M:D,fy+.09,0,PI*2,0);box(shin,.142,.022,.205,STR,0,fy+.025,-.025)}
  }
  // шлем
+ tag='head';
  const bb=new THREE.Box3();man.traverse(o=>{if(o.isMesh&&!u.armor.includes(o)){o.geometry.computeBoundingBox();bb.union(o.geometry.boundingBox.clone().applyMatrix4(o.matrixWorld))}});
  const top=man.worldToLocal(new V3(0,bb.max.y,0)).y,r=Math.max(.11,Math.min(.17,(top-sy)*.4)),R=r*1.14,c=top-r*.8;
  add(man,new THREE.SphereGeometry(R,28,14,0,PI*2,0,PI*.5),M,0,c,cz);
@@ -3289,9 +3329,10 @@ function dressArmor(man,id){
    const st=box(man,.014,r*.75,.016,D,k*r*.66,c-r*1.2,cz-r*.35);st.rotation.z=k*.62}
   for(let i=0;i<16;i++){const a=i/16*PI*2;ball(man,.008,X.thread,Math.sin(a)*R*1.035,c+.024,cz+Math.cos(a)*R*1.035)}
  }
+ for(const m of u.armor.slice(first))if(!keep.includes(m.userData.slot))m.parent&&m.parent.remove(m);
 }
 // модель в руках
-for(const id of['larmor','iarmor'])mkHeld(id,g=>{const M=armorMats[id],T=armorTrim[id],b=(w,h,d,m,x,y)=>{const o=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),m);o.position.set(x,y,0);g.add(o)};
+for(const id of Object.values(ARMOR_IDS).flat())mkHeld(id,g=>{const base=id[0]==='i'?'iarmor':'larmor',M=armorMats[base],T=armorTrim[base],b=(w,h,d,m,x,y)=>{const o=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),m);o.position.set(x,y,0);g.add(o)};
  b(.34,.36,.1,M,0,.14);for(const k of[-1,1]){b(.1,.1,.12,M,k*.14,.36);b(.13,.08,.13,T,k*.22,.29);b(.03,.34,.02,T,k*.08,.14)}b(.36,.06,.12,T,0,-.02);g.children.forEach(o=>{o.position.multiplyScalar(.6);o.scale.setScalar(.6)})});
 
 // ---------- HUD строительства ----------
@@ -3299,7 +3340,7 @@ const bh=document.createElement('div');bh.id='buildHud';
 bh.style.cssText='position:absolute;left:50%;bottom:76px;transform:translateX(-50%);display:none;flex-wrap:wrap;justify-content:center;gap:5px;max-width:92%;pointer-events:auto;z-index:5';
 document.querySelector('#hud').appendChild(bh);
 function updUseLabel(){const id=slots[selected]&&slots[selected].id;
- const L={larmor:'🛡 НАДЕТЬ',iarmor:'🛡 НАДЕТЬ',workbench:'🛠 ПОСТАВИТЬ',c4:'🧨 УСТАНОВИТЬ',bplan:bMode==='del'?'🗑 СНЕСТИ':'🔨 ПОСТРОИТЬ',door:'🚪 ПОСТАВИТЬ',wardrobe:'🗄 ПОСТАВИТЬ',box:'📦 ПОСТАВИТЬ',lock:'🔒 ЗАМОК',furnace:'🔥 ПОСТАВИТЬ',mallet:window.__mUp?'⬆ УЛУЧШИТЬ':'⚒️ СНЕСТИ / ЗАБРАТЬ'}[id];if(L)useBtnEl.textContent=L}
+ const L={...Object.fromEntries(Object.values(ARMOR_IDS).flat().map(i=>[i,'🛡 НАДЕТЬ'])),workbench:'🛠 ПОСТАВИТЬ',c4:'🧨 УСТАНОВИТЬ',bplan:bMode==='del'?'🗑 СНЕСТИ':'🔨 ПОСТРОИТЬ',door:'🚪 ПОСТАВИТЬ',wardrobe:'🗄 ПОСТАВИТЬ',box:'📦 ПОСТАВИТЬ',lock:'🔒 ЗАМОК',furnace:'🔥 ПОСТАВИТЬ',mallet:window.__mUp?'⬆ УЛУЧШИТЬ':'⚒️ СНЕСТИ / ЗАБРАТЬ'}[id];if(L)useBtnEl.textContent=L}
 function bInfoText(){
  if(bMode==='del'){const h=bPick(bPieces(),8);return h?'Цель: '+(h.t==='ward'&&h.o.kind==='box'?'ящик':({floor:'пол',wall:'стена',roof:'крыша',ward:'шкаф',stairs:'лестница'})[h.t])+' · вернётся половина':'Наведись на постройку, чтобы снести'}
  const c=BCOST[bMode];return Object.keys(c).map(k=>`<span style="color:${countItem(k)>=c[k]?'#b9e29a':'#e59a8a'}">${itemDefs[k].icon} ${countItem(k)}/${c[k]}</span>`).join(' ')}
@@ -3895,7 +3936,7 @@ window.__ooGrassReset=()=>{gx=1e9};
 const fill=()=>{const hi=GFX.water,st=hi?1.5:2.2,R=hi?32:24;let k=0;
  if(GFX.decor>.15)for(let i=Math.floor((gx-R)/st);i<=(gx+R)/st;i++)for(let j=Math.floor((gz-R)/st);j<=(gz+R)/st;j++){
   const x=(i+hs(i,j))*st,z=(j+hs(j,i))*st;if(k>=MAX||Math.hypot(x-gx,z-gz)>R||Math.hypot(x,z)>BEACH_START||hs(i+5,j)>GFX.decor+.2)continue;
-  const h=terrainHeight(x,z);if(h<-1.15||h>4.5||cityInfluence(x,z)>.05||mrtInfluence(x,z)>.05||roadDist(x,z)<4.5)continue;
+  const h=terrainHeight(x,z);if(h<-1.15||h>4.5||cityInfluence(x,z)>.05||gasInfluence(x,z)>.05||roadDist(x,z)<4.5||biomeAt(x,z)!=='forest')continue;
   const s=.6+hs(i,j+9)*.9;E.set(0,hs(i+3,j)*6.28,0);Q.setFromEuler(E);M.compose(P.set(x,h-.03,z),Q,S.set(s,s*(.7+hs(j,i+2)*.7),s));gr.setMatrixAt(k++,M)}
  gr.count=k;console.warn("G",k,gx|0,gz|0,GFX.decor);gr.instanceMatrix.needsUpdate=true};
 // следы попаданий
@@ -4958,9 +4999,9 @@ function drawBase(){
  for(let j=0;j<T;j++)for(let i=0;i<T;i++){
   const x=(i+.5)/T*SPAN-SPAN/2,z=(j+.5)/T*SPAN-SPAN/2,r=Math.hypot(x,z),h=terrainHeight(x,z);let col;
   if(r>ISLAND_RADIUS||h<-1.28)col=[29,85,102];
-  else if(Math.max(cityInfluence(x,z),mrtInfluence(x,z))>.5)col=[112,114,104];
+  else if(Math.max(cityInfluence(x,z),gasInfluence(x,z))>.5)col=[112,114,104];
   else if(h<-.8||r>BEACH_START)col=[176,163,127];
-  else{const k=Math.max(0,Math.min(1,(h+.8)/7));col=[72+k*70,104+k*42,58+k*42]}
+  else{const k=Math.max(0,Math.min(1,(h+.8)/7));col=[72+k*70,104+k*42,58+k*42];const b=biomeW(x,z),f=1-b.snow-b.sand;col=col.map((v,n)=>v*f+[228,234,240][n]*b.snow+[212,178,112][n]*b.sand)}
   const o=(j*T+i)*4;img.data[o]=col[0];img.data[o+1]=col[1];img.data[o+2]=col[2];img.data[o+3]=255;
  }
  g.putImageData(img,0,0);base=c;
@@ -4984,7 +5025,7 @@ function draw(){
  const sx=cl(MX(player.x)),sz=cl(MX(player.z)),P=x=>(MX(x)-sx)*W/src,Q=z=>(MX(z)-sz)*W/src;
  vg.clearRect(0,0,W,W);vg.drawImage(full,sx,sz,src,src,0,0,W,W);
  vg.font='bold 24px Arial';vg.textAlign='center';vg.lineWidth=5;vg.strokeStyle='#000b';vg.fillStyle='#fff';
- for(const[t,x,z]of[['ГОРОД',cityCenter.x,cityCenter.z],['СКЛАД',MRT.x,MRT.z]]){vg.strokeText(t,P(x),Q(z));vg.fillText(t,P(x),Q(z))}
+ for(const[t,x,z]of[['ГОРОД',cityCenter.x,cityCenter.z],...GAS.map(g=>['ЗАПРАВКА',g.x,g.z])]){vg.strokeText(t,P(x),Q(z));vg.fillText(t,P(x),Q(z))}
  const x=P(player.x),y=Q(player.z),pulse=22+Math.sin(performance.now()*.006)*5;
  vg.lineWidth=3;vg.strokeStyle='#fff';vg.beginPath();vg.arc(x,y,pulse,0,6.2832);vg.stroke();
  vg.save();vg.translate(x,y);vg.rotate(-player.yaw);
