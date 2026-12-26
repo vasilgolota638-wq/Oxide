@@ -246,14 +246,14 @@ const GFX_PRESETS={
  low:   {pr:.85,shadow:0,view:.55,decor:.25,water:0,fps:60,aa:false,mat:0,sr:.6,aniso:1, fx:.4,uiblur:0},
  medium:{pr:1.25,shadow:1,view:.8,decor:.6, water:0,fps:60,aa:true, mat:0,sr:.6,aniso:2, fx:.4,uiblur:0},
  high:  {pr:1.75,shadow:2,view:1,  decor:.85,water:1,fps:60,aa:true, mat:1,sr:1, aniso:8, fx:1, uiblur:1},
- ultra: {pr:2,   shadow:3,view:1.25,decor:1, water:1,fps:0, aa:true, mat:1,sr:1.4,aniso:16,fx:1, uiblur:1}
+ ultra: {pr:1.5, shadow:2,view:1.25,decor:1, water:1,fps:45,aa:false,mat:1,sr:1,  aniso:8, fx:1, uiblur:0}
 };
 const GFX_PKEYS=['pr','shadow','view','decor','water','fps','aa','mat','sr','aniso','fx','uiblur'];
 const GFX=(()=>{
  const weak=matchMedia('(pointer:coarse)').matches&&((navigator.deviceMemory&&navigator.deviceMemory<=4)||(navigator.hardwareConcurrency&&navigator.hardwareConcurrency<=4));
  const def=(weak||matchMedia('(pointer:coarse)').matches)?'medium':'high';   // на телефонах по умолчанию «Среднее»; можно поменять в настройках графики
  let g=Object.assign({preset:def,adapt:true,autoq:true,showFps:false},GFX_PRESETS[def]);
- try{const sv=JSON.parse(localStorage.getItem('oo_gfx_v1')||'null');if(sv&&typeof sv==='object'){if(GFX_PRESETS[sv.preset])Object.assign(g,GFX_PRESETS[sv.preset]);Object.assign(g,sv)}}catch(e){}
+ try{const sv=JSON.parse(localStorage.getItem('oo_gfx_v1')||'null');if(sv&&typeof sv==='object'){if(GFX_PRESETS[sv.preset])Object.assign(g,GFX_PRESETS[sv.preset]);Object.assign(g,sv);if(sv.preset==='ultra')Object.assign(g,GFX_PRESETS.ultra)}}catch(e){}
  const n=(v,a,b,d)=>Number.isFinite(+v)?Math.max(a,Math.min(b,+v)):d;
  g.pr=n(g.pr,.5,2,1.5);g.view=n(g.view,.4,1.25,1);g.decor=n(g.decor,0,1,.8);g.shadow=Math.round(n(g.shadow,0,3,2));
  g.water=g.water?1:0;g.fps=[0,30,45,60].includes(+g.fps)?+g.fps:60;
@@ -1956,20 +1956,23 @@ function updHud(){
 
 // ---------- адаптивное разрешение: держит FPS на слабых телефонах ----------
 let _fr=0,_ft=performance.now(),curPR=renderer.getPixelRatio();let MAXPR=curPR,MINPR=Math.min(.8,curPR),ADAPT=GFX.adapt;
-let _lowN=0;
+let _lowN=0,_dropT=-1e9;
 function adaptRes(now){
  _fr++;const el=now-_ft;if(el<2500)return;
  const fps=_fr*1000/el;_fr=0;_ft=now;if(!started||el>6000)return;
  let np=curPR;const T=GFX.fps||60;
- if(ADAPT){if(fps<T*.63)np=Math.max(MINPR,curPR-.15);else if(fps>T*.93&&curPR<MAXPR)np=Math.min(MAXPR,curPR+.1)}
+ if(ADAPT){if(fps<T*.63)np=Math.max(MINPR,curPR-.15);else if(fps>T*.93&&curPR<MAXPR&&now-_dropT>20000)np=Math.min(MAXPR,curPR+.1)}
+ if(np<curPR)_dropT=now;
  if(np!==curPR){curPR=np;renderer.setPixelRatio(np);renderer.setSize(GAME_W(),GAME_H())}
  // если даже на минимальном разрешении FPS низкий — по шагам отключаем самое тяжёлое
  if(GFX.autoq&&fps<T*.55&&(!ADAPT||curPR<=MINPR+.001)){if(++_lowN>=3){_lowN=0;autoDegrade()}}else if(fps>=T*.55)_lowN=0;
 }
 
 // ---------- общий тик кадра ----------
+let _warm=false;
 function frameTick(dt){
  const now=performance.now();
+ if(started&&!_warm){_warm=true;try{if(post&&GFX.mat&&GFX.fx>=1)renderer.setRenderTarget(post.readBuffer);renderer.compile(scene,camera)}catch(e){}renderer.setRenderTarget(null)}
  adaptRes(now);updInst();window.__ooTick&&window.__ooTick(dt);gfxFrame(now);xmasUpdate(now,dt);updProj(dt);buildTick(dt);updParticles(dt);updWorld(dt,now);
  for(const g of gifts){g.m.position.y=g.y+.06+Math.sin(now*.002+g.ph)*.07;g.m.rotation.y+=dt*.5}
  if(flashT>0){flashT-=dt;if(flashT<=0)flashM.visible=false}
@@ -4063,7 +4066,7 @@ function menuCam(dt){
 
 let _lastFrameT=0;
 function animate(){requestAnimationFrame(animate);
- if(GFX.fps>0&&started){const _n=performance.now();if(_n-_lastFrameT<1000/GFX.fps-2)return;_lastFrameT=_n}
+ if(GFX.fps>0&&started){const _n=performance.now(),_iv=1000/GFX.fps;if(_n<_lastFrameT+_iv-2)return;_lastFrameT=Math.max(_lastFrameT+_iv,_n-_iv/2)}
  const dt=Math.min(clock.getDelta(),.04);
  sky.position.copy(camera.position);
  {const fo=(started||layoutMode)?player:cityCenter,px=Math.round(fo.x/6)*6,pz=Math.round(fo.z/6)*6;if(px!==lastSX||pz!==lastSZ||shadowDirty){lastSX=px;lastSZ=pz;shadowDirty=false;sun.target.position.set(px,0,pz);sun.position.set(px+SUN_OFF.x,SUN_OFF.y,pz+SUN_OFF.z);renderer.shadowMap.needsUpdate=true}}
@@ -4188,7 +4191,7 @@ const fill=()=>{const hi=GFX.water,st=hi?1.5:2.2,R=hi?32:24;let k=0;
   const x=(i+hs(i,j))*st,z=(j+hs(j,i))*st;if(k>=MAX||Math.hypot(x-gx,z-gz)>R||Math.hypot(x,z)>BEACH_START||hs(i+5,j)>GFX.decor+.2)continue;
   const h=terrainHeight(x,z);if(h<-1.15||h>4.5||cityInfluence(x,z)>.05||gasInfluence(x,z)>.05||roadDist(x,z)<4.5||biomeAt(x,z)!=='forest')continue;
   const s=.6+hs(i,j+9)*.9;E.set(0,hs(i+3,j)*6.28,0);Q.setFromEuler(E);M.compose(P.set(x,h-.03,z),Q,S.set(s,s*(.7+hs(j,i+2)*.7),s));gr.setMatrixAt(k++,M)}
- gr.count=k;console.warn("G",k,gx|0,gz|0,GFX.decor);gr.instanceMatrix.needsUpdate=true};
+ gr.count=k;gr.instanceMatrix.needsUpdate=true};
 // следы попаданий
 const mm=new THREE.SpriteMaterial({map:glowTex,color:0x050403,transparent:true,depthWrite:false,opacity:.9});
 const marks=[...Array(24)].map(()=>{const m=new THREE.Sprite(mm);m.scale.setScalar(.2);m.visible=false;scene.add(m);return m});let mi=0;
@@ -4953,7 +4956,7 @@ function loginView(){
     if(lock)return;
     const v=shade.querySelector('#admPass').value.trim();
     if(hashOf(v)===ADMIN_HASH){
-      try{localStorage.setItem(DEV_KEY,ADMIN_HASH)}catch(e){say('Память браузера недоступна');return}
+      try{localStorage.setItem(DEV_KEY,ADMIN_HASH);localStorage.setItem('oo_srvpass',v)}catch(e){say('Память браузера недоступна');return}
       btn.classList.remove('hidden');panelView();say('✅ Это устройство теперь админское');
     }else{lock=true;say('❌ Неверный пароль');setTimeout(()=>lock=false,1500)}
   };
@@ -5122,7 +5125,7 @@ function panelView(){
   };
   $('#admTp').onclick=()=>tp(parseFloat($('#admX0').value),parseFloat($('#admZ0').value));
   $('#admSpawn').onclick=()=>tp(spawnX,spawnZ);
-  $('#admLogout').onclick=()=>{try{localStorage.removeItem(DEV_KEY)}catch(e){}god=false;wh=false;aim=false;espClear();window.__ooNoclip=false;try{localStorage.removeItem(TAG_KEY);localStorage.removeItem(DEVOK_KEY)}catch(e){}lbRefresh();player.speed=5.5;try{localStorage.removeItem(POS_KEY)}catch(e){}btn.classList.add('hidden');shade.classList.add('hidden');say('Админка отключена на этом устройстве')};
+  $('#admLogout').onclick=()=>{try{localStorage.removeItem(DEV_KEY);localStorage.removeItem('oo_srvpass')}catch(e){}god=false;wh=false;aim=false;espClear();window.__ooNoclip=false;try{localStorage.removeItem(TAG_KEY);localStorage.removeItem(DEVOK_KEY)}catch(e){}lbRefresh();player.speed=5.5;try{localStorage.removeItem(POS_KEY)}catch(e){}btn.classList.add('hidden');shade.classList.add('hidden');say('Админка отключена на этом устройстве')};
 }
 
 // ---- игроки и баны (пароль проверяет сервер) ----
@@ -5130,21 +5133,20 @@ let banReason='';
 function bansView(cmd,gid){
  const sk=window.__airSock;
  if(!sk||!sk.connected){say('Нет связи с сервером');return}
- let pass='';try{pass=sessionStorage.getItem('oo_srvpass')||''}catch(e){}
+ let pass='';try{pass=localStorage.getItem('oo_srvpass')||''}catch(e){}
  const el=(tag,text,parent)=>{const n=document.createElement(tag);if(text)n.textContent=text;parent.appendChild(n);return n};
  shade.innerHTML='';shade.classList.remove('hidden');
  const box=el('div','',shade);box.id='admPanel';
  const head=el('div','',box);head.className='head';el('span','👮 ИГРОКИ И БАНЫ',head);
  el('button','НАЗАД',head).onclick=panelView;
  const row=(text,btns)=>{const r=el('div','',box);r.className='row';el('span',text,r);for(const [t,f] of btns)el('button',t,r).onclick=f};
- const askPass=msg=>{el('p',msg||'Введи серверный пароль (ADMIN_PASSWORD)',box);
+ const askPass=msg=>{el('p',msg||'Введи пароль админ-панели (один раз)',box);
   const i=el('input','',box);i.type='password';
-  row('',[['ВОЙТИ',()=>{try{sessionStorage.setItem('oo_srvpass',i.value)}catch(e){}bansView()}]])};
- if(!pass){askPass();return}
+  row('',[['ВОЙТИ',()=>{try{localStorage.setItem('oo_srvpass',i.value.trim())}catch(e){}bansView()}]])};
  sk.timeout(4000).emit('adm',{pass,cmd:cmd||'list',gid,reason:banReason},(err,r)=>{
   if(err){el('p','Сервер не отвечает: обнови server.js',box);return}
   if(r.ok&&r.tp){player.x=r.tp.x+1.2;player.z=r.tp.z;shade.classList.add('hidden');say('Телепорт к игроку');return}
-  if(!r.ok){say(r.msg);if(r.auth){askPass(r.msg)}else el('p',r.msg,box);return}
+  if(!r.ok){if(pass||!r.auth)say(r.msg);if(r.auth){askPass(pass?r.msg:'')}else el('p',r.msg,box);return}
   if(cmd==='ban'||cmd==='kick')banReason='';
   el('h4','ПРИЧИНА КИКА ИЛИ БАНА',box);const why=el('input','',box);why.placeholder='например: читы';why.maxLength=120;why.value=banReason;why.oninput=()=>{banReason=why.value};
   el('h4','В СЕТИ',box);

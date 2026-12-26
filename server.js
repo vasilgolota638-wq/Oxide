@@ -67,12 +67,13 @@
     if (checks.has(socket.gid)) socket.emit('check', true);   // перезаход не снимает проверку
     socket.on('adm', (d, ack) => {
       if (typeof ack !== 'function') return;
-      const pass = process.env.ADMIN_PASSWORD;
-      if (!pass) return ack({ ok: false, msg: 'На хостинге не задана переменная ADMIN_PASSWORD' });
       const ip = socket.handshake.address, now = Date.now();
       const bad = (fails.get(ip) || []).filter(t => now - t < 60000);
       if (bad.length >= 5) return ack({ ok: false, msg: 'Слишком много попыток, подожди минуту' });
-      if (!d || d.pass !== pass) { bad.push(now); fails.set(ip, bad); return ack({ ok: false, msg: 'Неверный пароль', auth: true }); }
+      // тот же пароль, что открывает админ-панель (ADMIN_PASSWORD тоже подходит, если задан)
+      const given = String((d && d.pass) || ''), extra = process.env.ADMIN_PASSWORD;
+      const right = crypto.createHash('sha256').update('oo-admin|' + given).digest('hex') === ADMIN_HASH || (!!extra && given === extra);
+      if (!right) { bad.push(now); fails.set(ip, bad); return ack({ ok: false, msg: 'Неверный пароль', auth: true }); }
       const id = String(d.gid || '').trim().toUpperCase();
       const targets = [...io.sockets.sockets.values()].filter(s => s.gid === id);
       const reason = String(d.reason || '').trim().slice(0, 120);
