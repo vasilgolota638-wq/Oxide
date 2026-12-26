@@ -46,6 +46,56 @@
 
   const io = new Server(server, { cors: { origin: '*' } });
 
+  // ---------- игровой ID, кик и бан ----------
+  const crypto = await import('crypto');
+  const BAN_FILE = path.join(ROOT, 'bans.json');
+  const bans = new Map();                        // ID -> { n: имя, r: причина }
+  try { for (const [id, n] of JSON.parse(fs.readFileSync(BAN_FILE, 'utf8'))) bans.set(id, typeof n === 'string' ? { n, r: '' } : n); } catch (e) { /* банов ещё нет */ }
+  const saveBans = () => fs.writeFile(BAN_FILE, JSON.stringify([...bans]), () => {});
+  const gidOf = uid => crypto.createHash('sha256').update('oo-gid|' + uid).digest('hex').slice(0, 8).toUpperCase();
+  const checks = new Set();                      // кто сейчас на проверке
+  const fails = new Map();                       // защита от подбора пароля
+  io.use((socket, next) => {
+    const raw = String((socket.handshake.auth && socket.handshake.auth.uid) || '');
+    if (!/^[0-9a-f]{32}$/.test(raw)) return next(new Error('bad-id'));
+    socket.gid = gidOf(raw);
+    const ban = bans.get(socket.gid);
+    next(ban ? Object.assign(new Error('banned'), { data: { reason: ban.r } }) : undefined);
+  });
+  io.on('connection', socket => {
+    socket.emit('gid', socket.gid);
+    if (checks.has(socket.gid)) socket.emit('check', true);   // перезаход не снимает проверку
+    socket.on('adm', (d, ack) => {
+      if (typeof ack !== 'function') return;
+      const pass = process.env.ADMIN_PASSWORD;
+      if (!pass) return ack({ ok: false, msg: 'На хостинге не задана переменная ADMIN_PASSWORD' });
+      const ip = socket.handshake.address, now = Date.now();
+      const bad = (fails.get(ip) || []).filter(t => now - t < 60000);
+      if (bad.length >= 5) return ack({ ok: false, msg: 'Слишком много попыток, подожди минуту' });
+      if (!d || d.pass !== pass) { bad.push(now); fails.set(ip, bad); return ack({ ok: false, msg: 'Неверный пароль', auth: true }); }
+      const id = String(d.gid || '').trim().toUpperCase();
+      const targets = [...io.sockets.sockets.values()].filter(s => s.gid === id);
+      const reason = String(d.reason || '').trim().slice(0, 120);
+      if (d.cmd === 'ban' || d.cmd === 'kick') {
+        if (!/^[0-9A-F]{8}$/.test(id)) return ack({ ok: false, msg: 'ID состоит из 8 знаков' });
+        if (id === socket.gid) return ack({ ok: false, msg: 'Это твой ID' });
+        if (d.cmd === 'ban') { bans.set(id, { n: (targets[0] && players[targets[0].id] && players[targets[0].id].name) || 'игрок', r: reason }); saveBans(); }
+        for (const s of targets) { s.emit('kicked', d.cmd, reason); s.disconnect(true); }
+      } else if (d.cmd === 'unban') { bans.delete(id); saveBans(); }
+      else if (d.cmd === 'check' || d.cmd === 'uncheck') {
+        if (id === socket.gid) return ack({ ok: false, msg: 'Это твой ID' });
+        if (d.cmd === 'check') checks.add(id); else checks.delete(id);
+        for (const s of targets) s.emit('check', d.cmd === 'check');
+      } else if (d.cmd === 'tp') {
+        const p = targets[0] && players[targets[0].id];
+        return ack(p && p.active !== false ? { ok: true, tp: { x: p.x, z: p.z } } : { ok: false, msg: 'Игрок не в игре' });
+      }
+      const online = new Map();
+      for (const s of io.sockets.sockets.values()) if (!targets.includes(s) || (d.cmd !== 'ban' && d.cmd !== 'kick')) online.set(s.gid, (players[s.id] && players[s.id].name) || 'игрок');
+      ack({ ok: true, me: socket.gid, online: [...online].map(([i, n]) => [i, n, checks.has(i)]), bans: [...bans].map(([i, b]) => [i, b.n, b.r]) });
+    });
+  });
+
   // ---------- ПОСТРОЙКИ (сервер хранит, все видят, коды проверяет сервер) ----------
   {
 // buildings.js — серверные постройки OLD OXIDE (Socket.IO v4).
@@ -525,7 +575,30 @@ setInterval(() => {
     return out;
   }
 
+  // ---------- аирдроп от Санты: общий для всех ----------
+  const ADMIN_HASH = '46c52c824c2f053ad271ca34b5cacaff3a37ca147c0f94a6220fd04abb8cc9f5';
+  const AIR_EVERY = 20 * 60 * 1000, AIR_LIFE = 10 * 60 * 1000;
+  let air = null;
+  const airData = () => ({ id: air.id, u: air.u, v: air.v, a: air.a, age: (Date.now() - air.t) / 1000 });
+  function spawnAir() {
+    const ang = Math.random() * Math.PI * 2, r = Math.sqrt(Math.random());
+    air = { id: 'a' + Date.now(), u: Math.cos(ang) * r, v: Math.sin(ang) * r, a: Math.random() * Math.PI * 2, t: Date.now() };
+    io.emit('air', airData());
+  }
+  setInterval(() => { if (io.engine && io.engine.clientsCount) spawnAir(); }, AIR_EVERY);
+
   io.on('connection', socket => {
+    if (air && Date.now() - air.t < AIR_LIFE) socket.emit('air', airData());
+    socket.on('airSpawn', (d, ack) => {
+      const ok = !!d && d.key === ADMIN_HASH;
+      if (ok) spawnAir();
+      if (typeof ack === 'function') ack({ ok });
+    });
+    socket.on('airTake', (d, ack) => {
+      const ok = !!(air && d && d.id === air.id);
+      if (ok) { air = null; socket.broadcast.emit('air', null); }
+      if (typeof ack === 'function') ack({ ok });
+    });
     players[socket.id] = { active: false, name: 'Игрок', x: 0, z: 0, yaw: 0, hp: 100, held: null, bags: [], looted: [], hits: [] };
     let hitTimes = [];
     socket.emit('gifts', giftPayload());           // время сервера + уже открытые подарки
@@ -575,7 +648,7 @@ setInterval(() => {
     });
 
     // звук выстрела: рассылаем остальным с позицией стрелка (позицию берём свою, а не от клиента)
-    const SND_OK = new Set(['pistol', 'rifle', 'shotgun', 'bow', 'rocket']);
+    const SND_OK = new Set(['pistol', 'revolver', 'rifle', 'smg', 'lmg', 'shotgun', 'pump', 'sniper', 'bow', 'rocket', 'nade', 'big', 'katana']);
     let sndT = [];
     socket.on('snd', d => {
       const me = players[socket.id];
