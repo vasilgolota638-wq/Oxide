@@ -251,7 +251,7 @@ const GFX_PRESETS={
 const GFX_PKEYS=['pr','shadow','view','decor','water','fps','aa','mat','sr','aniso','fx','uiblur'];
 const GFX=(()=>{
  const weak=matchMedia('(pointer:coarse)').matches&&((navigator.deviceMemory&&navigator.deviceMemory<=4)||(navigator.hardwareConcurrency&&navigator.hardwareConcurrency<=4));
- const def=(weak||matchMedia('(pointer:coarse)').matches)?'medium':'high';   // на телефонах по умолчанию «Среднее»; можно поменять в настройках графики
+ const def=weak?'potato':matchMedia('(pointer:coarse)').matches?'low':'high';   // на телефонах по умолчанию «Среднее»; можно поменять в настройках графики
  let g=Object.assign({preset:def,adapt:true,autoq:true,showFps:false},GFX_PRESETS[def]);
  try{const sv=JSON.parse(localStorage.getItem('oo_gfx_v1')||'null');if(sv&&typeof sv==='object'){if(GFX_PRESETS[sv.preset])Object.assign(g,GFX_PRESETS[sv.preset]);Object.assign(g,sv);if(sv.preset==='ultra')Object.assign(g,GFX_PRESETS.ultra)}}catch(e){}
  const n=(v,a,b,d)=>Number.isFinite(+v)?Math.max(a,Math.min(b,+v)):d;
@@ -398,6 +398,9 @@ const grass=mat(0x5b6743),sand=mat(0xb0a37f),waterMat=makeWaterMat();
 // Большой остров: рельеф плавно переходит в широкий песчаный берег.
 const ISLAND_K=3;                         // во сколько раз остров больше исходного
 const ISLAND_RADIUS=150*ISLAND_K, BEACH_START=116*ISLAND_K;
+// форма берега: заливы и мысы, радиус зависит от направления
+const coast=(x,z)=>{const a=Math.atan2(z,x);return 1+.11*Math.sin(3*a+.6)+.075*Math.sin(5*a+2.1)+.045*Math.sin(9*a+1)+.02*Math.sin(17*a+.4)};
+const PEAKS=[[135,-135,17,2300],[-140,-125,14,2600],[-130,140,12,2000],[140,130,15,2400],[30,-320,16,1900],[-300,110,11,1700],[300,120,10,1800],[-90,-85,6,700],[95,70,5,600]];
 // Город стоит на ровной площадке: рельеф под ним выравнивается, переход к острову плавный.
 const cityCenter={x:-14,z:-6},CITY_Y=0.9,CITY_HALF=56;
 const smooth01=t=>{t=Math.max(0,Math.min(1,t));return t*t*(3-2*t)};
@@ -416,7 +419,8 @@ const biomeAt=(x,z)=>{const b=biomeW(x,z);return b.snow>=.5?'winter':b.sand>=.5?
 // заправки у дороги: (ax,az) -> (x,z), ось b направлена к дороге
 const GAS=[{x:-180,z:-18,rot:false},{x:5,z:-178,rot:true},{x:180,z:-21,rot:false}],GAS_HALF=14,GAS_Y=1.3;
 const gasInfluence=(x,z)=>Math.max(...GAS.map(g=>1-smooth01((Math.max(Math.abs(x-g.x),Math.abs(z-g.z))-GAS_HALF)/16)));
-const inGas=(x,z,m=0)=>GAS.some(g=>Math.abs(x-g.x)<GAS_HALF+m&&Math.abs(z-g.z)<GAS_HALF+m);
+const RAD={x:-230,z:190,r:34};
+const inGas=(x,z,m=0)=>Math.hypot(x-RAD.x,z-RAD.z)<28+m||GAS.some(g=>Math.abs(x-g.x)<GAS_HALF+m&&Math.abs(z-g.z)<GAS_HALF+m);
 // ---- дорога: кольцо вокруг острова и четыре выезда из города ----
 const ringR=a=>235+22*Math.sin(3*a)+12*Math.sin(5*a+1),ringP=a=>[Math.cos(a)*ringR(a),Math.sin(a)*ringR(a)];
 const ROADS=[Array.from({length:97},(_,i)=>ringP(i/96*Math.PI*2)),
@@ -434,21 +438,24 @@ function terrainHeight(x,z){
  const hill4=3.0*Math.exp(-((x+115)**2+(z+110)**2)/2200);
  const hill5=2.6*Math.exp(-((x+150)**2+(z-70)**2)/1800);
  const hollow2=-1.0*Math.exp(-((x-60)**2+(z+135)**2)/1100);
- const core=waves+hill1+hill2+hill3+hill4+hill5+hollow+hollow2;
- const t=Math.max(0,Math.min(1,(r-108*ISLAND_K)/(42*ISLAND_K)));
- const raw=core*(1-t)+(-1.05)*t,k=cityInfluence(x,z);
+ let mnt=0;for(const[px,pz,h,w]of PEAKS){const d=(x-px)**2+(z-pz)**2;if(d<w*7)mnt+=h*Math.exp(-d/w)*(1+.18*Math.sin(x*.19+z*.07)*Math.sin(z*.17-x*.05))}
+ if(mnt>.05)mnt*=smooth01((roadDist(x,z)-7)/34);
+ const core=waves+hill1+hill2+hill3+hill4+hill5+hollow+hollow2+mnt;
+ const t=Math.max(0,Math.min(1,(r/coast(x,z)-108*ISLAND_K)/(42*ISLAND_K)));
+ const u=Math.min(1,t/.6),dp=smooth01((t-.6)/.25),raw=(Math.max(core,-.7)*(1-u)-1.15*u)*(1-dp)-3.4*dp,k=cityInfluence(x,z);
  const h0=raw*(1-k)+CITY_Y*k,mm=gasInfluence(x,z),h1=mm>0?h0*(1-mm)+GAS_Y*mm:h0;
+ const st=1-smooth01((Math.hypot(x-RAD.x,z-RAD.z)-30)/22);if(st>0)return h1*(1-st)+2*st;
  // через озёра дорога идёт по насыпи
  return h1<-.75?h1+(-.75-h1)*(1-smooth01((roadDist(x,z)-6)/10)):h1;
 }
 const dryGrass=new THREE.Color(0x7a7747),dirtCol=new THREE.Color(0x5a4d38);
 const cityGround=new THREE.Color(0x6a6c63);
 const islandGeo=new THREE.BufferGeometry(),verts=[],colors=[],indices=[],uvs=[];
-const rings=Math.round(48*ISLAND_K),segments=Math.round(140*ISLAND_K);
+const rings=Math.round((GFX.decor<.8?34:48)*ISLAND_K),segments=Math.round((GFX.decor<.8?96:140)*ISLAND_K);
 for(let j=0;j<=rings;j++){
  const r=ISLAND_RADIUS*j/rings;
  for(let i=0;i<=segments;i++){
-  const a=i/segments*Math.PI*2,x=Math.cos(a)*r,z=Math.sin(a)*r,y=terrainHeight(x,z);
+  const a=i/segments*Math.PI*2,k=coast(Math.cos(a),Math.sin(a)),x=Math.cos(a)*r*k,z=Math.sin(a)*r*k,y=terrainHeight(x,z);
   verts.push(x,y,z);uvs.push(x/6,z/3);
   const rel=c=>new THREE.Color(c.r/GROUND_MEAN.r,c.g/GROUND_MEAN.g,c.b/GROUND_MEAN.b);
   const beach=Math.max(0,Math.min(1,(r-(BEACH_START-5*ISLAND_K))/(17*ISLAND_K)));
@@ -1324,7 +1331,7 @@ for(const c of colliders)gAdd(gridCol,c.x0-.4,c.x1+.4,c.z0-.4,c.z1+.4,c);
 
 // Каждый запуск — новая случайная точка появления на свободном пляже.
 let spawnX,spawnZ;
-do{const an=Math.random()*Math.PI*2,rr=(124+Math.random()*12)*ISLAND_K;spawnX=Math.cos(an)*rr;spawnZ=Math.sin(an)*rr}while(biomeAt(spawnX,spawnZ)==='winter');
+do{const an=Math.random()*Math.PI*2,cx=Math.cos(an),cz=Math.sin(an);let rr=ISLAND_RADIUS*coast(cx,cz);while(rr>150&&terrainHeight(cx*rr,cz*rr)<-1.05)rr-=2;rr-=4;spawnX=cx*rr;spawnZ=cz*rr}while(biomeAt(spawnX,spawnZ)==='winter'||terrainHeight(spawnX,spawnZ)<-1.15);
 const player={x:spawnX,z:spawnZ,yaw:Math.atan2(spawnX,spawnZ),pitch:0,speed:5.5};camera.position.set(player.x,terrainHeight(player.x,player.z)+1.72,player.z);
 const keys={};
 const itemDefs={
@@ -1721,7 +1728,7 @@ function craft(i,times=1){
 function cfDrawQ(){const q=document.querySelector('#cfQ');if(q)q.innerHTML=cfQueue.length?cfQueue.slice(0,9).map(r=>`<i>${ic(r.id)}</i>`).join('')+`<b>${cfQueue.length}</b>`:'<em>ОЧЕРЕДЬ КРАФТА</em>'}
 setInterval(()=>{const r=cfQueue[0];if(!r)return;
  if(!fitsInventory({[r.id]:r.n||1}))return; // рюкзак полон — ждём место
- cfQueue.shift();addItem(r.id,r.n||1,true);selectSlot(selected,true);renderHotbar();sfx('craft');
+ cfQueue.shift();window.ooSync?.();addItem(r.id,r.n||1,true);window.ooFresh?.(r.id);selectSlot(selected,true);renderHotbar();sfx('craft');
  toast('Создано: '+itemDefs[r.id].name+(r.n>1?' ×'+r.n:''));cfDrawQ()},1000);
 document.head.insertAdjacentHTML('beforeend',`<style>
 .cf{left:50%;top:13%;transform:translateX(-50%);width:150vmin;height:68vmin;display:grid;grid-template-columns:9vmin 53vmin 1fr;grid-template-rows:6vmin 44vmin 14vmin;gap:1.5vmin;font-size:2.7vmin;color:#fff}
@@ -1981,10 +1988,10 @@ function frameTick(dt){
  hudT-=dt;if(hudT<=0){hudT=.2;updHud()}
 }
 
-function updateCamera(){camera.position.set(player.x,bGroundSmooth(player.x,player.z)+1.72+(window.moveY||0)+(window.__ooFly?flyH:0)+Math.sin(performance.now()*.004)*.025,player.z);camera.rotation.order='YXZ';camera.rotation.y=player.yaw;camera.rotation.x=player.pitch;}
+function updateCamera(){camera.position.set(player.x,bGroundSmooth(player.x,player.z)+1.72+(window.moveY||0)+(window.__ooFly?flyH:0)+(window.ooLift?window.ooLift():0)+Math.sin(performance.now()*.004)*.025,player.z);camera.rotation.order='YXZ';camera.rotation.y=player.yaw;camera.rotation.x=player.pitch;}
 // Проверка столкновений по горизонтали: деревья и валуны становятся твёрдыми препятствиями.
 function canStandAt(x,z){
- if(x*x+z*z>(ISLAND_RADIUS-2)*(ISLAND_RADIUS-2))return false;
+ if(Math.hypot(x,z)>ISLAND_RADIUS*coast(x,z)-2)return false;
  const k=gkey(Math.floor(x/GRID),Math.floor(z/GRID)),lo=gridObj.get(k);
  if(lo)for(const o of lo){if(!o.alive)continue;const dx=x-o.px,dz=z-o.pz,m=o.pr+.38;if(dx*dx+dz*dz<m*m)return false}
  const lc=gridCol.get(k);
@@ -3249,7 +3256,7 @@ function openCrate(c){
  lastLoot=now;
  if(!c.items){c.items=rollCrate(c);c.searched=false}
  if(!c.opened){c.opened=true;c.m.geometry=crateGeos.open;shadowDirty=true}
- lootUI({title:c.rich?'📦 ЯЩИК ЗАПРАВКИ':'📦 ЯЩИК',items:c.items,cap:Math.max(6,c.items.length),search:!c.searched,
+ lootUI({title:c.elite?'☣ ЭЛИТНЫЙ ЯЩИК':c.rich?'📦 ЯЩИК ЗАПРАВКИ':'📦 ЯЩИК',items:c.items,cap:Math.max(6,c.items.length),search:!c.searched,
   onRevealed:()=>{c.searched=true},onEmpty:()=>{c.respawn=Date.now()+(c.rich?RICH_RESPAWN:CRATE_RESPAWN)}})}
 let gasSeen=false;setInterval(()=>{if(!started)return;if(inGas(player.x,player.z,0)){if(!gasSeen){gasSeen=true;toast('⛽ Заправка: тут спавнятся ящики с лутом',3500)}}else if(!inGas(player.x,player.z,12))gasSeen=false},1500);
 setInterval(()=>{const t=Date.now();for(const c of lootCrates)if(c.respawn&&t>=c.respawn){c.items=null;c.opened=false;c.searched=false;c.respawn=0;c.m.geometry=crateGeos.closed;shadowDirty=true}},4000);
@@ -3428,6 +3435,21 @@ const ARMOR_IDS={head:['lhelm','ihelm'],body:['larmor','iarmor'],legs:['lpants',
   ICO[id]=sl==='body'?ICO[i?'iarmor':'larmor']:'data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="128" height="128"><path fill="'+(i?'#9aa3ab':'#8a5a32')+'" stroke="#1d1a17" stroke-width="3" d="'+
    {head:'M10 42C10 4 54 4 54 42H42V32H22V42Z',legs:'M18 8H46L50 56H36L32 28L28 56H14Z',feet:'M10 14H26V40L34 46V54H10ZM38 14H54V54H38V46L38 40Z'}[sl]+'"/></svg>');
   RECIPES.push({g:'Броня',id,cost:i?ic2:lc});});}}
+// ===== ДОПОЛНЕНИЯ: предметы =====
+Object.assign(itemDefs,{
+ radsuit:{name:'Хазмат',icon:'☣️',stack:1,type:'armor',slot:'body',def:.1,desc:'Защищает от радиации на радиостанции. Без него там смерть. Надевается вместо куртки'},
+ campfire:{name:'Костёр',icon:'🏕️',stack:5,type:'place',desc:'Греет, жарит мясо и рыбу. Горит 10 минут'},
+ rod:{name:'Удочка',icon:'🎣',stack:1,type:'rod',desc:'Встань лицом к воде и жми СОБРАТЬ'},
+ fish:{name:'Сырая рыба',icon:'🐟',stack:20,type:'food',food:12,desc:'Лучше пожарить на костре'},
+ cfish:{name:'Жареная рыба',icon:'🍣',stack:20,type:'food',food:45},
+ seeds:{name:'Семена',icon:'🌱',stack:50,type:'seed',desc:'Посади на земле, урожай через 5 минут'},
+ potato:{name:'Картошка',icon:'🥔',stack:50,type:'food',food:30},
+ boat:{name:'Лодка',icon:'🛶',stack:1,type:'mount',desc:'Встань у воды и жми СОБРАТЬ'},
+ saddle:{name:'Седло (лошадь)',short:'Седло',icon:'🐎',stack:1,type:'mount',desc:'Жми СОБРАТЬ: подзовёт лошадь'}
+});
+ARMOR_IDS.body.push('radsuit');
+RECIPES.push({g:'Выживание',id:'campfire',cost:{wood:30,stone:10}},{g:'Выживание',id:'rod',cost:{wood:30,cloth:8}},{g:'Выживание',id:'seeds',n:3,cost:{cloth:4}},
+ {g:'Броня',id:'radsuit',cost:{cloth:40,leather:6,metal:10}},{g:'Транспорт',id:'boat',cost:{wood:200,cloth:20}},{g:'Транспорт',id:'saddle',cost:{leather:8,cloth:10}});
 const AKEY='old_oxide_armor_v1';
 const worn={head:null,body:null,legs:null,feet:null};
 try{const a=localStorage.getItem(AKEY);if(a){const o=a[0]==='{'?JSON.parse(a):{body:a};for(const k of ARMOR_SLOTS)if(o[k]&&itemDefs[o[k]]&&itemDefs[o[k]].slot===k)worn[k]=o[k]}}catch(e){}
@@ -3447,7 +3469,7 @@ function takeOffArmor(sl){const id=worn[sl];if(!id)return;if(!fitsInventory({[id
 function armorUse(){const it=slots[selected];return !!it&&itemDefs[it.id].type==='armor'&&wearSlot(selected)}
 // мороз: в зиме без брони (кожаной или железной) здоровье тает
 let coldWarned=false;setInterval(()=>{if(!started)return;
- if((worn.body&&worn.legs)||biomeAt(player.x,player.z)!=='winter'){coldWarned=false;return}
+ if((worn.body&&worn.legs)||window.ooWarm?.()||biomeAt(player.x,player.z)!=='winter'){coldWarned=false;return}
  if(!coldWarned){coldWarned=true;toast('❄ Холодно! Надень куртку и штаны (кожаные или железные)',3500)}
  const dies=pHP<=4;hurtPlayer(4);if(dies)toast('🥶 Ты замёрз. Вещи остались в сумке на месте смерти',4200);
 },1000);
@@ -4074,9 +4096,9 @@ function animate(){requestAnimationFrame(animate);
  hitCooldown=Math.max(0,hitCooldown-dt);swingElapsed=Math.min(swingDuration,swingElapsed+dt);
  // Замах: топор поднимается, резко рубит вниз и возвращается в исходное положение.
  animHeld();
- if(started){let f=(keys.w||keys.arrowup||keys.forward?1:0)-(keys.s||keys.arrowdown||keys.back?1:0);let side=(keys.d||keys.arrowright||keys.right?1:0)-(keys.a||keys.arrowleft||keys.left?1:0);const len=Math.hypot(f,side)||1;f/=len;side/=len;const dx=(-Math.sin(player.yaw)*f+Math.cos(player.yaw)*side)*player.speed*(window.crouching?.5:keys.sprint?1.4:1)*dt;const dz=(-Math.cos(player.yaw)*f-Math.sin(player.yaw)*side)*player.speed*(window.crouching?.5:keys.sprint?1.4:1)*dt;
+ if(started){let f=(keys.w||keys.arrowup||keys.forward?1:0)-(keys.s||keys.arrowdown||keys.back?1:0);let side=(keys.d||keys.arrowright||keys.right?1:0)-(keys.a||keys.arrowleft||keys.left?1:0);const len=Math.hypot(f,side)||1;f/=len;side/=len;const dx=(-Math.sin(player.yaw)*f+Math.cos(player.yaw)*side)*player.speed*(window.ooSpeed||1)*(window.crouching?.5:keys.sprint?1.4:1)*dt;const dz=(-Math.cos(player.yaw)*f-Math.sin(player.yaw)*side)*player.speed*(window.ooSpeed||1)*(window.crouching?.5:keys.sprint?1.4:1)*dt;
  // Раздельная проверка осей позволяет скользить вдоль деревьев и камней.
- const okP=(x,z)=>(window.__ooNoclip||window.__ooFly)?(x*x+z*z<=(ISLAND_RADIUS-2)*(ISLAND_RADIUS-2)):canStandAt(x,z);
+ const okP=(x,z)=>(window.__ooNoclip||window.__ooFly)?(Math.hypot(x,z)<=ISLAND_RADIUS*coast(x,z)-2):canStandAt(x,z)&&(!window.ooCanMove||window.ooCanMove(x,z));
  // Мелкие шаги (<=0.1 м): на любой скорости и при лагах игрок не перепрыгивает тонкую стену.
  {const n=Math.max(1,Math.ceil(Math.hypot(dx,dz)/.1)),sx=dx/n,sz=dz/n;for(let s=0;s<n;s++){if(okP(player.x+sx,player.z))player.x+=sx;if(okP(player.x,player.z+sz))player.z+=sz}}
  // Если всё же оказался внутри стены (закрыли дверь на себе, телепорт, лаг) — выталкиваем на ближайшее свободное место.
@@ -4754,10 +4776,10 @@ function loadGame(){
   pFood=Number.isFinite(d.food)?d.food:100;pWater=Number.isFinite(d.water)?d.water:100;needHud();
   for(let i=0;i<slots.length;i++){
     const it=d.s[i];
-    slots[i]=(it&&itemDefs[it.id]&&!window.__BANNED?.has(it.id)&&it.count>0)?{id:it.id,count:Math.min(9999,it.count|0)}:null;
+    slots[i]=(it&&itemDefs[it.id]&&!window.__BANNED?.has(it.id)&&it.count>0)?{id:it.id,count:Math.min(9999,it.count|0),d:Number.isFinite(it.d)?it.d:undefined}:null;
   }
   if(Number.isFinite(d.hp))pHP=Math.max(1,Math.min(100,d.hp));
-  if(Number.isFinite(d.x)&&Number.isFinite(d.z)&&canStandAt(d.x,d.z)){player.x=d.x;player.z=d.z;if(Number.isFinite(d.yaw))player.yaw=d.yaw;updateCamera()}
+  if(Number.isFinite(d.x)&&Number.isFinite(d.z)&&canStandAt(d.x,d.z)&&terrainHeight(d.x,d.z)>-1.6){player.x=d.x;player.z=d.z;if(Number.isFinite(d.yaw))player.yaw=d.yaw;updateCamera()}
   renderHotbar();selectSlot(Number.isInteger(d.sel)&&d.sel>=0&&d.sel<5?d.sel:0,true);
   const n=slots.filter(Boolean).length;
   say('💾 загружено ('+n+' предм.)');toast('💾 Прогресс загружен',2200);
@@ -5285,16 +5307,16 @@ document.head.appendChild(css);
 document.querySelector('#hud').insertAdjacentHTML('beforeend','<button id="mapBtn">🗺 КАРТА</button>');
 (document.querySelector('#gameRoot')||document.body).insertAdjacentHTML('beforeend','<div id="mapScreen" class="hidden"><canvas id="mapView" width="900" height="900"></canvas><div id="mapSide"><b>🔺 ЭТО ТЫ</b><span id="mapPos"></span><button id="mapIn">➕ БЛИЖЕ</button><button id="mapOut">➖ ДАЛЬШЕ</button><button id="mapClose">ЗАКРЫТЬ</button></div></div>');
 const screen=document.querySelector('#mapScreen'),view=document.querySelector('#mapView'),vg=view.getContext('2d'),posEl=document.querySelector('#mapPos');
-const N=1536,SPAN=ISLAND_RADIUS*2.08,K=N/SPAN,MX=x=>(x+SPAN/2)*K;
+const N=1536,SPAN=ISLAND_RADIUS*2.42,K=N/SPAN,MX=x=>(x+SPAN/2)*K;
 let base=null,full=null,zoom=1;
 // рельеф рисуется один раз, при первом открытии
 function drawBase(){
  const T=512,c=document.createElement('canvas');c.width=c.height=T;const g=c.getContext('2d'),img=g.createImageData(T,T);
  for(let j=0;j<T;j++)for(let i=0;i<T;i++){
   const x=(i+.5)/T*SPAN-SPAN/2,z=(j+.5)/T*SPAN-SPAN/2,r=Math.hypot(x,z),h=terrainHeight(x,z);let col;
-  if(r>ISLAND_RADIUS||h<-1.28)col=[29,85,102];
+  if(r>ISLAND_RADIUS*coast(x,z)||h<-1.28)col=[29,85,102];
   else if(Math.max(cityInfluence(x,z),gasInfluence(x,z))>.5)col=[112,114,104];
-  else if(h<-.8||r>BEACH_START)col=[176,163,127];
+  else if(h<-.8)col=[176,163,127];
   else{const k=Math.max(0,Math.min(1,(h+.8)/7));col=[72+k*70,104+k*42,58+k*42];const b=biomeW(x,z),f=1-b.snow-b.sand;col=col.map((v,n)=>v*f+[228,234,240][n]*b.snow+[212,178,112][n]*b.sand)}
   const o=(j*T+i)*4;img.data[o]=col[0];img.data[o+1]=col[1];img.data[o+2]=col[2];img.data[o+3]=255;
  }
@@ -5321,12 +5343,13 @@ function draw(){
  const sx=cl(MX(player.x)),sz=cl(MX(player.z)),P=x=>(MX(x)-sx)*W/src,Q=z=>(MX(z)-sz)*W/src;
  vg.clearRect(0,0,W,W);vg.drawImage(full,sx,sz,src,src,0,0,W,W);
  vg.font='bold 24px Arial';vg.textAlign='center';vg.lineWidth=5;vg.strokeStyle='#000b';vg.fillStyle='#fff';
- for(const[t,x,z]of[['ГОРОД',cityCenter.x,cityCenter.z],...GAS.map(g=>['ЗАПРАВКА',g.x,g.z])]){vg.strokeText(t,P(x),Q(z));vg.fillText(t,P(x),Q(z))}
+ for(const[t,x,z]of[['ГОРОД',cityCenter.x,cityCenter.z],['☢ РАДИО',RAD.x,RAD.z],...GAS.map(g=>['ЗАПРАВКА',g.x,g.z])]){vg.strokeText(t,P(x),Q(z));vg.fillText(t,P(x),Q(z))}
  const x=P(player.x),y=Q(player.z),pulse=22+Math.sin(performance.now()*.006)*5;
  vg.lineWidth=3;vg.strokeStyle='#fff';vg.beginPath();vg.arc(x,y,pulse,0,6.2832);vg.stroke();
  vg.save();vg.translate(x,y);vg.rotate(-player.yaw);
  vg.beginPath();vg.moveTo(0,-20);vg.lineTo(13,14);vg.lineTo(0,7);vg.lineTo(-13,14);vg.closePath();
  vg.fillStyle='#ff3b30';vg.fill();vg.lineWidth=3;vg.stroke();vg.restore();
+ window.ooMapMarks&&window.ooMapMarks(vg,P,Q);
  posEl.textContent='X '+Math.round(player.x)+' · Z '+Math.round(player.z);
  requestAnimationFrame(draw);
 }
@@ -5544,6 +5567,146 @@ addEventListener('keydown',e=>{if(!started||e.repeat||/INPUT|TEXTAREA/.test(e.ta
 function updMove(dt){jumpBtn.classList.add('on');crouchBtn.classList.add('on');const id=heldId();reloadBtn.classList.toggle('on',!!(id&&MAG[id]));
  vy-=16*dt;jy=Math.max(0,jy+vy*dt);if(jy===0)vy=0;cr+=((window.crouching?1:0)-cr)*Math.min(1,dt*10);window.moveY=jy-.65*cr;
  if(reload){if(reload.id!==id){reload=null;updAmmo()}else if((reload.t-=dt)<=0){mag[id]=Math.min(MAG[id][0],countItem(itemDefs[id].ammo));reload=null;sfx('dry');updAmmo()}}}
+// ===== ДОПОЛНЕНИЯ: логика =====
+{
+const load=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch(e){return d}},save=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
+const $=q=>document.querySelector(q),dist=(x,z)=>Math.hypot(x-player.x,z-player.z),SEA=-1.28;
+const ahead=d=>[player.x-Math.sin(player.yaw)*d,player.z-Math.cos(player.yaw)*d];
+const mesh=(g,w,h,d,c,x,y,z)=>{const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),new THREE.MeshLambertMaterial({color:c}));m.position.set(x,y,z);g.add(m);return m};
+// --- прочность ---
+const DUR={iaxe:300,wpick:100,spick:150,ipick:300,hammer:200,katana:200,hrifle:120,revolver:150,smg:600,crossbow:100,sniper:80,pump:120,lmg:700,rlauncher:20,rifle:600};
+let saved='',stash=load('oo_wear',{}),prev=new Set();
+function sync(){const cur=new Set(slots.filter(s=>s&&DUR[s.id]));
+ for(const o of prev)if(!cur.has(o)&&o.d)(stash[o.id]=stash[o.id]||[]).push({d:o.d,o});
+ for(const o of cur){const l=stash[o.id]||[];if(o.d===undefined)o.d=l.pop()?.d||0;else{const i=l.findIndex(e=>e.o===o);if(i>=0)l.splice(i,1)}}
+ prev=cur;const j=JSON.stringify(Object.fromEntries(Object.entries(stash).map(([k,l])=>[k,l.slice(-20).map(e=>({d:e.d}))])));if(j!==saved){saved=j;try{localStorage.setItem('oo_wear',j)}catch(e){}}}
+window.ooSync=sync;
+window.ooFresh=id=>{for(const s of slots)if(s&&s.id===id&&DUR[id]&&s.d===undefined)s.d=0;sync()};
+const broken=()=>{const s=slots[selected];if(s&&DUR[s.id]&&s.d===undefined)sync();if(s&&DUR[s.id]&&s.d>=DUR[s.id]){toast('🔧 Сломано. Почини в инвентаре рядом с верстаком',2500);return true}return false};
+const wear=(s,before)=>{if(s&&DUR[s.id]&&before<=0&&hitCooldown>0){s.d++;if(s.d>=DUR[s.id])toast('💥 '+itemDefs[s.id].name+': сломалось',3000);const i=document.querySelectorAll('#bottom .hot')[selected]?.querySelector('i.dur');if(i){const p=Math.max(0,1-s.d/DUR[s.id]);i.style.width=p*84+'%';if(p<=.3)i.style.background='#ff5a3d'}}};
+const _shoot=shoot;shoot=function(def){if(broken())return;const s=slots[selected],b=hitCooldown;_shoot(def);wear(s,b)};
+const bar=(el,s)=>{if(!el||!s||!DUR[s.id])return;const p=Math.max(0,1-(s.d||0)/DUR[s.id]);el.style.position='relative';el.insertAdjacentHTML('beforeend',`<i class="dur" style="position:absolute;left:8%;bottom:3px;height:4px;width:${p*84}%;background:${p>.3?'#7ed957':'#ff5a3d'};pointer-events:none"></i>`)};
+const _rh=renderHotbar;renderHotbar=function(){_rh();document.querySelectorAll('#bottom .hot').forEach((el,i)=>bar(el,slots[i]))};
+const cost=s=>{const r=RECIPES.find(r=>r.id===s.id),f=s.d/DUR[s.id];return Object.fromEntries(Object.entries(r?r.cost:{metal:20}).map(([k,v])=>[k,Math.max(1,Math.ceil(v*.3*f))]))};
+const _inv=inventoryPanel;inventoryPanel=function(){sync();_inv();document.querySelectorAll('[data-slot]').forEach(el=>bar(el,slots[+el.dataset.slot]));
+ const s=pickedSlot!==null&&slots[pickedSlot];if(!s||!DUR[s.id]||!s.d)return;const c=cost(s),b=document.createElement('button');b.className='menuBtn alt';b.style.cssText='position:absolute;right:8%;bottom:28%;width:auto;pointer-events:auto;z-index:5';
+ b.textContent='🔧 Починить: '+Object.entries(c).map(([k,v])=>v+' '+itemDefs[k].name).join(', ');
+ b.onclick=()=>{if(!nearBench()){toast('Подойди к верстаку');return}if(!Object.keys(c).every(k=>countItem(k)>=c[k])){toast('Не хватает ресурсов');return}for(const k in c)takeItem(k,c[k]);s.d=0;pickedSlot=null;sfx('craft');renderHotbar();inventoryPanel()};
+ $('#panelContent').appendChild(b)};
+// --- команды ---
+const team=new Set(load('oo_team',[]));
+const peers=()=>window.MP?Object.values(window.MP.peers()):[];
+const _dmg=window.MP.damage;window.MP.damage=(id,...a)=>{const o=window.MP.peers()[id];if(o&&team.has(o.name))return;_dmg(id,...a)};
+function teamPanel(){const names=[...new Set([...team,...peers().map(o=>o.name)])];
+ makePanel('КОМАНДА',`<p>Добавьте друг друга по нику: тогда вы не раните друг друга и видите метки. Ники должны быть разными.</p>${names.map((n,i)=>`<button class="menuBtn alt" data-t="${i}"></button>`).join('')||'<p>Других игроков сейчас нет.</p>'}`);
+ document.querySelectorAll('[data-t]').forEach(b=>{const n=names[+b.dataset.t];b.textContent=(team.has(n)?'✅ '+n+' — убрать':'➕ '+n);b.onclick=()=>{team.has(n)?team.delete(n):team.add(n);save('oo_team',[...team]);teamPanel()}})}
+// --- смерть, метки, компас ---
+let death=load('oo_death',null);
+const _die=diePlayer;diePlayer=function(){death={x:player.x,z:player.z,t:Date.now()};save('oo_death',death);dismount();_die()};
+const marks=()=>{const m=[];if(death&&Date.now()-death.t<300000)m.push(['☠',death.x,death.z]);if(bed)m.push(['🛏',bed.x,bed.z]);if(air)m.push(['🎅',air.x,air.z]);for(const o of peers())if(team.has(o.name)&&o.active!==false)m.push(['🟢',o.g.position.x,o.g.position.z,o.name]);return m};
+window.ooMapMarks=(g,P,Q)=>{g.font='bold 30px Arial';for(const[i,x,z,n]of marks()){if(i==='🛏'||i==='🎅')continue;g.fillText(i,P(x),Q(z));if(n)g.fillText(n,P(x),Q(z)-30)}};
+$('#hud').insertAdjacentHTML('beforeend','<canvas id="compass" width="520" height="52" style="position:absolute;left:50%;top:54px;transform:translateX(-50%);width:260px;height:26px;background:#0007;border-radius:6px;pointer-events:none"></canvas><button id="teamBtn" style="position:absolute;left:calc(50% + 72px);top:14px;pointer-events:auto;background:#152219df;border:1px solid #9aa88e;color:#fff;padding:8px 12px;z-index:21">👥</button><button id="offBtn" style="display:none;position:absolute;left:50%;top:86px;transform:translateX(-50%);pointer-events:auto;background:#5a3a22ee;border:1px solid #fff8;color:#fff;padding:8px 14px;font-weight:800;z-index:21">⬇ СЛЕЗТЬ</button><div id="envStat" style="position:absolute;left:50%;top:126px;transform:translateX(-50%);color:#fff;font:700 13px sans-serif;text-shadow:0 1px 3px #000;pointer-events:none;white-space:nowrap"></div>');
+$('#teamBtn').onclick=teamPanel;
+const cg=$('#compass').getContext('2d');
+function compass(){const me=-player.yaw,W=520;cg.clearRect(0,0,W,52);cg.textAlign='center';cg.textBaseline='middle';
+ const at=a=>{const d=Math.atan2(Math.sin(a-me),Math.cos(a-me));return Math.abs(d)<1.6?W/2+d/1.6*W/2:null};
+ ['С','СВ','В','ЮВ','Ю','ЮЗ','З','СЗ'].forEach((t,i)=>{const x=at(i*Math.PI/4);if(x!==null){cg.fillStyle=i%2?'#bbb':'#fff';cg.font=(i%2?'18px':'bold 26px')+' Arial';cg.fillText(t,x,15)}});
+ for(const[i,x,z]of marks()){const p=at(Math.atan2(x-player.x,-(z-player.z)));if(p!==null){cg.font='18px Arial';cg.fillStyle='#fff';cg.fillText(i+Math.round(dist(x,z)),p,40)}}
+ cg.fillStyle='#ff4a3d';cg.fillRect(W/2-1,0,3,8)}
+// --- костры и грядки ---
+let fires=load('oo_fires',[]),crops=load('oo_crops',[]);const objs=new Map();
+function model(o,fire){let g=objs.get(o);if(!g){g=new THREE.Group();if(fire){mesh(g,.8,.12,.15,0x4e3420,0,.08,0);mesh(g,.15,.12,.8,0x4e3420,0,.1,0);g.userData.f=mesh(g,.25,.45,.25,0xff8a1e,0,.35,0);g.userData.f.material.emissive.set(0xff5500)}else{mesh(g,.7,.1,.7,0x4a3320,0,.05,0);g.userData.p=mesh(g,.35,.5,.35,0x3f9a3a,0,.3,0)}g.position.set(o.x,o.y,o.z);scene.add(g);objs.set(o,g)}return g}
+const nearFire=()=>fires.find(f=>dist(f.x,f.z)<3.5),ripe=()=>crops.find(c=>dist(c.x,c.z)<2&&Date.now()-c.t>300000);
+window.ooWarm=()=>!!nearFire()||benchesWarm();
+const benchesWarm=()=>bWard.size!==undefined?[...bWard.values()].some(w=>w.kind==='furnace'&&w.on&&dist(w.x,w.z)<4):[...bWard].some(w=>w.kind==='furnace'&&w.on&&dist(w.x,w.z)<4);
+// --- рыбалка ---
+let cast=null;const bob=new THREE.Group();mesh(bob,.18,.18,.18,0xff3b30,0,0,0);bob.visible=false;scene.add(bob);
+function fishing(){const t=performance.now();
+ if(cast){if(t>cast.bite&&t<cast.bite+1800){addItem('fish',1);toast('🐟 Поймал рыбу!')}else toast('Рано, леска пустая');cast=null;bob.visible=false;return}
+ const[x,z]=ahead(4);if(terrainHeight(x,z)>SEA-.1&&mounted!=='boat'){toast('Встань лицом к воде');return}
+ cast={bite:t+4000+Math.random()*5000,x:player.x,z:player.z};bob.position.set(x,SEA+.05,z);bob.visible=true;toast('🎣 Заброшено. Жди поклёвку и жми ещё раз',2500)}
+// --- транспорт ---
+let mounted=null;const rides={boat:new THREE.Group(),saddle:new THREE.Group()};
+{const b=rides.boat;mesh(b,1.3,.12,2.8,0x6b4a2b,0,0,0);for(const x of[-.7,.7])mesh(b,.12,.4,2.8,0x8a6238,x,.2,0);for(const z of[-1.45,1.45])mesh(b,1.5,.4,.12,0x8a6238,0,.2,z);
+ const h=rides.saddle;mesh(h,.6,.65,1.5,0x6e4424,0,1.05,.1);for(const x of[-.22,.22])for(const z of[-.45,.65])mesh(h,.16,.8,.16,0x4e3018,x,.4,z);mesh(h,.3,.8,.3,0x6e4424,0,1.5,-.75).rotation.x=-.5;mesh(h,.28,.3,.62,0x5a371d,0,1.85,-1.1);for(const x of[-.1,.1])mesh(h,.07,.18,.06,0x3a2414,x,2.07,-.9);mesh(h,.66,.1,.55,0x2e1d10,0,1.42,.15);
+ for(const g of Object.values(rides)){g.visible=false;scene.add(g)}}
+function mount(id){if(mounted)return;
+ if(id==='boat'){let p=null;for(let d=1;d<=10&&!p;d+=.5){const[x,z]=ahead(d);if(terrainHeight(x,z)<-1.5&&canStandAt(x,z))p=[x,z]}if(!p){toast('Подойди к воде и смотри на неё');return}[player.x,player.z]=p}
+ else if(terrainHeight(player.x,player.z)<-1.6){toast('Лошадь не придёт в воду');return}
+ mounted=id;window.crouching=false;$('#offBtn').style.display='block';toast(id==='boat'?'🛶 Ты в лодке':'🐎 Верхом',2000)}
+function dismount(){if(!mounted)return;if(mounted==='boat'){let p=null;for(let r=1;r<=6&&!p;r+=.5)for(let a=0;a<24;a++){const x=player.x+Math.cos(a*.262)*r,z=player.z+Math.sin(a*.262)*r;if(terrainHeight(x,z)>SEA&&canStandAt(x,z)){p=[x,z];break}}if(p)[player.x,player.z]=p}
+ rides[mounted].visible=false;mounted=null;window.ooSpeed=1;$('#offBtn').style.display='none'}
+$('#offBtn').onclick=dismount;
+window.ooCanMove=(x,z)=>!mounted||(mounted==='boat'?terrainHeight(x,z)<-1.45:terrainHeight(x,z)>-1.7);
+window.ooLift=()=>mounted==='boat'?SEA+1.35-1.72-bGroundSmooth(player.x,player.z):mounted?.8:0;
+// --- использование ---
+const _use=useItem;useItem=function(){if(!started||layoutMode||window.__check)return;
+ const c=ripe();if(c){crops.splice(crops.indexOf(c),1);scene.remove(objs.get(c));objs.delete(c);save('oo_crops',crops);addItem('potato',2+(Math.random()*2|0));addItem('seeds',1+(Math.random()*2|0));toast('🥔 Урожай собран');return}
+ const it=slots[selected];if(it&&(it.id==='meat'||it.id==='fish')&&nearFire()){const r=it.id==='meat'?'cooked':'cfish';takeItem(it.id,1);addItem(r,1);selectSlot(selected,true);sfx('craft');toast('🔥 Пожарено');return}
+ _use()};
+const _gather=gather;gather=function(){const it=slots[selected],d=it&&itemDefs[it.id];
+ if(d&&d.type==='rod'){fishing();return}
+ if(d&&d.type==='mount'){mount(it.id);return}
+ if(d&&(d.type==='place'||d.type==='seed')){const[x,z]=ahead(1.6),y=window.__standY(x,z,window.__standY(player.x,player.z)),fire=d.type==='place';
+  if(terrainHeight(x,z)<SEA+.04||!canStandAt(x,z)){toast('Здесь нельзя');return}
+  if(!fire&&(crops.length>=12||crops.some(c=>Math.hypot(c.x-x,c.z-z)<1))){toast('Здесь нет места для грядки (максимум 12)');return}
+  (fire?fires:crops).push({x,y,z,t:Date.now()});save(fire?'oo_fires':'oo_crops',fire?fires:crops);takeItem(it.id,1);selectSlot(selected,true);toast(fire?'🔥 Костёр горит':'🌱 Посажено. Урожай через 5 минут');return}
+ if(broken())return;const b=hitCooldown;_gather();wear(it,b)};
+const _sel=selectSlot;selectSlot=function(i,q){_sel(i,q);cast=null;bob.visible=false;const s=slots[i],t=s&&itemDefs[s.id].type;const l={rod:'🎣 ЗАБРОСИТЬ',mount:'🐎 СЕСТЬ',place:'🔥 ПОСТАВИТЬ',seed:'🌱 ПОСАДИТЬ'}[t];if(l)useBtnEl.textContent=l};
+// --- погода и радиация ---
+const N=GFX.decor<.8?250:700,pos=new Float32Array(N*6),rg=new THREE.BufferGeometry();rg.setAttribute('position',new THREE.BufferAttribute(pos,3));
+const drops=Array.from({length:N},()=>[Math.random()*30-15,Math.random()*12,Math.random()*30-15]);
+const rain=new THREE.LineSegments(rg,new THREE.LineBasicMaterial({color:0xbcd4ee,transparent:true,opacity:.55}));rain.frustumCulled=false;scene.add(rain);
+let compassAt=0,wf=0,tick=0,cold=0,radWarned=false;
+const weather=()=>{const s=Math.floor(Date.now()/300000),r=((Math.imul(s,2654435761)>>>0)%100)/100;return r<.65?'clear':r<.85?'rain':'fog'};
+const roofed=()=>[...bRoofs.values()].some(r=>Math.abs(player.x-r.i*BS)<1.5&&Math.abs(player.z-r.j*BS)<1.5);
+const _ft=frameTick;frameTick=function(dt){_ft(dt);const w=window.ooForceWeather||weather(),snow=biomeAt(player.x,player.z)==='winter',desert=biomeAt(player.x,player.z)==='desert';
+ wf+=((w==='clear'||desert?0:1)-wf)*Math.min(1,dt*.5);
+ if(wf>.01){const k=w==='fog'?.82:.55;scene.fog.far*=1-wf*k;scene.fog.near*=1-wf*.85;sun.intensity*=1-wf*.5}
+ rain.visible=w==='rain'&&wf>.05&&!roofed();
+ if(rain.visible){const v=snow?2:14,len=snow?.06:.5;drops.forEach((p,i)=>{p[1]-=v*dt;if(p[1]<0)p[1]+=12;const x=camera.position.x+p[0],y=camera.position.y-4+p[1],z=camera.position.z+p[2];pos.set([x,y,z,x,y+len,z],i*6)});rg.attributes.position.needsUpdate=true;rain.material.color.set(snow?0xffffff:0xbcd4ee)}
+ if(mounted){const g=rides[mounted];g.visible=true;g.position.set(player.x,mounted==='boat'?SEA+.05:terrainHeight(player.x,player.z),player.z);g.rotation.y=player.yaw;const on=mounted==='boat'?terrainHeight(player.x,player.z)<SEA:true;window.ooSpeed=on?(mounted==='boat'?2.2:2):1}
+ if(cast&&(dist(cast.x,cast.z)>1.5))cast=null,bob.visible=false;
+ if(cast){const t=performance.now(),b=t>cast.bite&&t<cast.bite+1800;bob.position.y=SEA+(b?-.12+Math.sin(t*.03)*.08:.05);if(b&&!cast.told){cast.told=1;toast('❗ Клюёт! Жми!',1500)}if(t>cast.bite+1800){cast=null;bob.visible=false;toast('Рыба сорвалась')}}
+ for(const f of[...fires])if(Date.now()-f.t>600000){scene.remove(objs.get(f));objs.delete(f);fires.splice(fires.indexOf(f),1);save('oo_fires',fires)}else model(f,true).userData.f.scale.y=.8+Math.random()*.5;
+ for(const c of crops){const k=Math.min(1,(Date.now()-c.t)/300000),p=model(c,false).userData.p;p.scale.setScalar(.25+.75*k);p.material.color.set(k>=1?0xd9b23a:0x3f9a3a)}
+ if(!started)return;if(performance.now()-compassAt>120){compassAt=performance.now();compass()}
+ const rad=Math.hypot(player.x-RAD.x,player.z-RAD.z)<RAD.r;
+ const prot=worn.body==='radsuit'?1:0;
+ if(rad&&!prot&&!radWarned){toast('☣ Смертельная радиация! Без хазмата не выжить, беги',3500)}radWarned=rad;
+ if(performance.now()-tick>=1000){tick=performance.now();sync();
+  if(rad&&!prot&&!window.__check){pHP-=12;lastHurt=performance.now();if(pHP<=0)diePlayer();updHud()}
+  if(w==='rain'&&!snow&&!desert&&nightF>.5&&!worn.body&&!roofed()&&!window.ooWarm()&&pHP>30){pHP-=1;lastHurt=performance.now();if(!cold++)toast('🥶 Промок и мёрзнешь: куртка, крыша или костёр',3000)}else cold=0}
+ $('#envStat').textContent=[rad?(prot?'☢ хазмат защищает':'☢ РАДИАЦИЯ'):'',wf>.3?(w==='fog'?'🌫 Туман':snow?'🌨 Снегопад':'🌧 Дождь'):'',window.ooWarm()?'🔥 Тепло':''].filter(Boolean).join(' · ');
+ const p=$('#promptHud'),t=ripe()?'🥔 СОБРАТЬ — урожай':(nearFire()&&['meat','fish'].includes(slots[selected]?.id))?'🔥 Нажми — пожарить':'';if(t&&p){p.textContent=t;p.style.display='block'}};
+// --- радиостанция и элитные ящики ---
+{const g=new THREE.Group(),y=terrainHeight(RAD.x,RAD.z);g.position.set(RAD.x,y,RAD.z);scene.add(g);
+const solidAt=(x,z,w,d)=>{const c={x0:RAD.x+x-w/2,x1:RAD.x+x+w/2,z0:RAD.z+z-d/2,z1:RAD.z+z+d/2};gAdd(gridCol,c.x0,c.x1,c.z0,c.z1,c)};
+const beam=(a,b,t,c)=>{const A=new V3(...a),B=new V3(...b),m=mesh(g,t,A.distanceTo(B),t,c,0,0,0);m.position.copy(A).add(B).multiplyScalar(.5);m.quaternion.setFromUnitVectors(new V3(0,1,0),B.sub(A).normalize())};
+const H=32,leg=(sx,sz,k)=>[sx*(3-2.5*k),H*k,sz*(3-2.5*k)],C4=[[-1,-1],[1,-1],[1,1],[-1,1]];
+for(const[sx,sz]of C4){beam(leg(sx,sz,0),leg(sx,sz,1),.28,0xb03a2e);solidAt(sx*3,sz*3,.6,.6)}
+for(let i=0;i<8;i++)C4.forEach(([sx,sz],j)=>{const[nx,nz]=C4[(j+1)%4];beam(leg(sx,sz,i/8),leg(nx,nz,(i+1)/8),.1,i%2?0xdddddd:0xb03a2e);beam(leg(sx,sz,(i+1)/8),leg(nx,nz,(i+1)/8),.1,0x777777)});
+beam([0,H,0],[0,H+6,0],.15,0x999999);const lamp=mesh(g,.6,.6,.6,0xff2a2a,0,H+6,0);lamp.material.emissive.set(0xff0000);setInterval(()=>lamp.visible=!lamp.visible,700);
+const wall=(x,z,w,d)=>{mesh(g,w,3.2,d,0x8b8f86,x,1.6,z);solidAt(x,z,w,d)};
+wall(-13,-14,10,.4);wall(-18,-10,.4,8);wall(-8,-10,.4,8);wall(-16.2,-6,3.6,.4);wall(-9.8,-6,3.6,.4);mesh(g,10.4,.3,8.4,0x565b54,-13,3.35,-10);
+for(let i=0;i<40;i++){const a=i/40*Math.PI*2;if(i%10<2)continue;const x=Math.cos(a)*27,z=Math.sin(a)*27,h=terrainHeight(RAD.x+x,RAD.z+z)-y;mesh(g,.2,2.2,.2,0x4a4f46,x,h+1.1,z);solidAt(x,z,.4,.4);if(i%5===3)mesh(g,.9,.6,.12,0xf2c200,x,h+1.7,z).lookAt(RAD.x,y+h+1.7,RAD.z)}
+for(const[x,z]of[[10,-8],[11.2,-7],[9.6,-6.6],[-6,13],[15,9]]){mesh(g,.9,1.2,.9,0xd9b800,x,.6,z);mesh(g,.92,.2,.92,0x222222,x,.7,z);solidAt(x,z,.9,.9)}
+const eliteMat=new THREE.MeshStandardMaterial({vertexColors:true,color:0xffe04a,emissive:0x8a6a00,roughness:.4,metalness:.5});
+for(const[x,z]of[[-15.5,-11.5],[-10.5,-11.5],[7,6],[-7,9]]){const m=new THREE.Mesh(crateGeos.closed,eliteMat);m.scale.setScalar(1.15);m.position.set(RAD.x+x,y,RAD.z+z);m.castShadow=true;scene.add(m);solidAt(x,z,1.05,1.05);
+ lootCrates.push({x:RAD.x+x,z:RAD.z+z,s:1.15,rich:true,elite:true,m,items:null,opened:false,searched:false,respawn:0})}
+const ELITE=[['rifle',1,1],['sniper',1,1],['lmg',1,1],['rlauncher',1,1],['rocket',1,3],['c4',1,2],['grenade',2,4],['ihelm',1,1],['iarmor',1,1],['ipants',1,1],['medkit',2,3],['bullet',60,120],['metal',150,300],['powder',80,150]];
+const _roll=rollCrate;rollCrate=function(c){if(!c.elite)return _roll(c);const r={},pool=[...ELITE];for(let i=0;i<4;i++){const[id,a,b]=pool.splice(Math.random()*pool.length|0,1)[0];r[id]=a+Math.floor(Math.random()*(b-a+1))}return lootSplit(r)};
+// склейка всей станции в один меш: один вызов отрисовки вместо сотни
+{const geos=[];for(const m of g.children.filter(o=>o.isMesh&&o!==lamp)){m.updateMatrix();const q=m.geometry.clone().applyMatrix4(m.matrix),c=m.material.color,n=q.attributes.position.count,a=new Float32Array(n*3);for(let i=0;i<n;i++)a.set([c.r,c.g,c.b],i*3);q.setAttribute('color',new THREE.BufferAttribute(a,3));geos.push(q);g.remove(m)}
+ g.add(new THREE.Mesh(mergeGeometries(geos),new THREE.MeshLambertMaterial({vertexColors:true})))}
+shadowDirty=true}
+// звуки через WebAudio: создание нового <audio> на каждый выстрел и удар тормозило телефоны
+{const fast=(snd,key)=>{let asked=false;snd.cloneNode=()=>({play:()=>{if(SNDBUF[key])sfx(key);else{if(!asked){asked=true;AC=AC||new(window.AudioContext||window.webkitAudioContext)();fetch(snd.src).then(r=>r.arrayBuffer()).then(b=>AC.decodeAudioData(b,d=>{SNDBUF[key]=d;sfx(key)})).catch(()=>{asked=false})}}return Promise.resolve()}})};
+ fast(hrShot,'hrshot');fast(hrReload,'hrreload');fast(treeHitSnd,'treehit')}
+sync();renderHotbar();
+window.__oo={near:()=>nearCrate(),mount,dismount,addItem,player,slots,selectSlot:i=>selectSlot(i),use:()=>useItem(),die:()=>diePlayer(),team:teamPanel,inv:()=>inventoryPanel(),get m(){return mounted},terrainHeight};
+}
+window.__perf=()=>{renderer.info.autoReset=false;renderer.info.reset();renderer.render(scene,camera);const r={calls:renderer.info.render.calls,tris:renderer.info.render.triangles,preset:GFX.preset,pr:GFX.pr};renderer.info.autoReset=true;return r};
 window.__gameOk=true;
 </script>
 </div>
